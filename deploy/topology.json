@@ -1,0 +1,43 @@
+{
+	"gateway": "Traefik: one domain, HTTPS; internal endpoints never exposed",
+	"frontend": "SvelteKit adapter-node BFF; streaming audio; HttpOnly cookies",
+	"httpServices": [
+		"Auth",
+		"Catalog",
+		"TextWorkContent",
+		"DraftRecordings",
+		"Recordings"
+	],
+	"renderer": {
+		"replicas": 1,
+		"workers": 4,
+		"durableQueueOwner": "Recordings",
+		"resultDelivery": "internal HTTP -> Recordings transaction + outbox"
+	},
+	"postgres": {
+		"containers": 1,
+		"databases": [
+			"auth",
+			"catalog",
+			"content",
+			"drafts",
+			"recordings"
+		],
+		"separateDatabaseCredentials": true,
+		"optionalDevPort": "127.0.0.1:15432"
+	},
+	"kafka": {
+		"mode": "KRaft",
+		"topics": [
+			"teremok.works",
+			"teremok.roles",
+			"teremok.renders",
+			"teremok.users"
+		],
+		"allProducesThroughTransactionalOutbox": true
+	},
+	"storage": "Private S3/MinIO bucket, persistent volume",
+	"developmentMail": "Mailpit",
+	"productionMail": "SMTP from environment",
+	"todo": "Implement working Compose, Dockerfiles and readiness; this file is a topology specification, not deployment."
+}

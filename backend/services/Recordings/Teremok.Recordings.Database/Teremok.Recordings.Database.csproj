@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Teremok.Recordings.Core/Teremok.Recordings.Core.csproj" />
+    <ProjectReference Include="../../../shared/SharedDatabase/Teremok.SharedDatabase.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="migrations/*.sql" /></ItemGroup>
+</Project>

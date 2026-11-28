@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Teremok.Auth.Core/Teremok.Auth.Core.csproj" />
+    <ProjectReference Include="../Teremok.Auth.Messaging/Teremok.Auth.Messaging.csproj" />
+    <ProjectReference Include="../Teremok.Auth.Database/Teremok.Auth.Database.csproj" />
+    <ProjectReference Include="../../../shared/SharedApi/Teremok.SharedApi.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+</Project>

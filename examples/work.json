@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"importKey": "teremok-demo",
+	"title": "Теремок",
+	"author": "Народная сказка",
+	"description": "Пример JSON-импорта",
+	"roles": [
+		{
+			"key": "narrator",
+			"name": "Рассказчик"
+		}
+	],
+	"segments": [
+		{
+			"key": "scene-1",
+			"title": "Сцена 1",
+			"fragments": [
+				{
+					"key": "line-1",
+					"roleKey": "narrator",
+					"text": "Стоит в поле теремок."
+				}
+			]
+		}
+	]
+}

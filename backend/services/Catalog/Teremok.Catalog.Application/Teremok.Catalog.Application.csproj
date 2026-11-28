@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Teremok.Catalog.Core/Teremok.Catalog.Core.csproj" />
+    <ProjectReference Include="../Teremok.Catalog.Messaging/Teremok.Catalog.Messaging.csproj" />
+    <ProjectReference Include="../Teremok.Catalog.Database/Teremok.Catalog.Database.csproj" />
+    <ProjectReference Include="../../../shared/SharedApi/Teremok.SharedApi.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+</Project>

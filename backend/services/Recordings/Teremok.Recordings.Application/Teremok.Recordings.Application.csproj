@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Teremok.Recordings.Core/Teremok.Recordings.Core.csproj" />
+    <ProjectReference Include="../Teremok.Recordings.Messaging/Teremok.Recordings.Messaging.csproj" />
+    <ProjectReference Include="../Teremok.Recordings.Database/Teremok.Recordings.Database.csproj" />
+    <ProjectReference Include="../../../shared/SharedApi/Teremok.SharedApi.csproj" />
+    <ProjectReference Include="../Teremok.Recordings.Storage/Teremok.Recordings.Storage.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+</Project>

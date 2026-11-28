@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Teremok.DraftRecordings.Core/Teremok.DraftRecordings.Core.csproj" />
+    <ProjectReference Include="../../../shared/SharedMessaging/Teremok.SharedMessaging.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>
