@@ -19,7 +19,7 @@ builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddSingleton<AuthTokens>();
 builder.Services.AddSingleton(SmtpSettings.Read(builder.Configuration));
 builder.Services.AddHostedService<SmtpDelivery>();
-AuthRateLimits.Register(builder.Services);
+AuthRateLimits.Register(builder.Services, builder.Configuration);
 
 var app = builder.Build();
 await PostgresMigrations.Start(app.Services, typeof(DatabaseRegistration).Assembly);
