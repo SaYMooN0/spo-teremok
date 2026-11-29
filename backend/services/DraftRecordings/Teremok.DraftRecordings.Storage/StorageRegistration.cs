@@ -1,6 +1,14 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Teremok.SharedStorage;
+
 namespace Teremok.DraftRecordings.Storage;
 
 public static class StorageRegistration
 {
-    // TODO: internal S3 adapter; expose only DI registration, keep the bucket private.
+    public static IServiceCollection AddDraftStorage(this IServiceCollection services, IConfiguration configuration) {
+        services.AddObjectStorage(configuration);
+        services.AddHostedService<ObjectCleanupWorker>();
+        return services;
+    }
 }

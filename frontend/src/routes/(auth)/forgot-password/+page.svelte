@@ -1,8 +1,5 @@
 <script lang="ts">
-	import PagePlaceholder from '#lib/components/feedback/PagePlaceholder.svelte';
+	import AuthForm from '../_c_pages_shared/AuthForm.svelte';
 </script>
 
-<PagePlaceholder
-	title="Восстановление пароля"
-	description="Общий ответ без раскрытия наличия email."
-/>
+<AuthForm mode="forgot-password" />

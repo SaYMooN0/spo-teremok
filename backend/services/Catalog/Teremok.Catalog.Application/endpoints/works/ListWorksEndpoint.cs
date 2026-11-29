@@ -1,18 +1,17 @@
+using Teremok.Catalog.Core.works;
 using Teremok.SharedApi.errors;
-using Teremok.SharedCore.errs;
 
 namespace Teremok.Catalog.Application.endpoints.works;
 
 public static class ListWorksEndpoint
 {
     public static void MapListWorks(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/api/v1/works", ["GET"], Handle).AllowAnonymous().WithName("Catalog.ListWorks");
+        endpoints.MapGet("/api/v1/works", Handle).AllowAnonymous().WithName("Catalog.ListWorks");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: Published + content_ready only; search, sort, pagination.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
+    private static async Task<IResult> Handle(HttpContext http, IWorksRepository works, CancellationToken ct) {
+        var query = WorkRequests.Page(http.Request.Query, admin: false);
+        if (query.IsErr(out var err)) { return err.ToHttpResult(http); }
+        return Results.Ok(await works.ListPublic(query.AsSuccess(), ct));
     }
 }

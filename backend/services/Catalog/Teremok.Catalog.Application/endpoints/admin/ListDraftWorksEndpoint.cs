@@ -1,18 +1,17 @@
+using Teremok.Catalog.Core.works;
 using Teremok.SharedApi.errors;
-using Teremok.SharedCore.errs;
 
 namespace Teremok.Catalog.Application.endpoints.admin;
 
 public static class ListDraftWorksEndpoint
 {
     public static void MapListDraftWorks(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/api/v1/admin/works", ["GET"], Handle).RequireAuthorization("Admin").WithName("Catalog.ListDraftWorks");
+        endpoints.MapGet("/api/v1/admin/works", Handle).RequireAuthorization("Admin").WithName("Catalog.ListDraftWorks");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: Admin drafts and publication readiness.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
+    private static async Task<IResult> Handle(HttpContext http, IWorksRepository works, CancellationToken ct) {
+        var query = WorkRequests.Page(http.Request.Query, admin: true);
+        if (query.IsErr(out var err)) { return err.ToHttpResult(http); }
+        return Results.Ok(await works.ListAdmin(query.AsSuccess(), ct));
     }
 }

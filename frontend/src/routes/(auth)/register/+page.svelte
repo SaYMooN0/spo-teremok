@@ -1,8 +1,5 @@
 <script lang="ts">
-	import PagePlaceholder from '#lib/components/feedback/PagePlaceholder.svelte';
+	import AuthForm from '../_c_pages_shared/AuthForm.svelte';
 </script>
 
-<PagePlaceholder
-	title="Регистрация"
-	description="Email, пароль, отображаемое имя; подтверждение email."
-/>
+<AuthForm mode="register" />

@@ -1,18 +1,14 @@
-using Teremok.SharedApi.errors;
-using Teremok.SharedCore.errs;
+using Teremok.DraftRecordings.Core;
 
 namespace Teremok.DraftRecordings.Application.endpoints.internal_api;
 
 public static class GetDraftStatisticsEndpoint
 {
     public static void MapGetDraftStatistics(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/internal/statistics", ["GET"], Handle).RequireAuthorization("Service").WithName("DraftRecordings.GetDraftStatistics");
+        endpoints.MapGet("/internal/statistics", Handle)
+            .RequireAuthorization("Service").WithName("DraftRecordings.GetDraftStatistics");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: Counts only, no private audio.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
-    }
+    private static async Task<IResult> Handle(IDraftsRepository repository, CancellationToken ct) =>
+        Results.Ok(new { Takes = await repository.Count(ct) });
 }

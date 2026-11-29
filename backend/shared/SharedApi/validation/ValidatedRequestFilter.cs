@@ -1,6 +1,8 @@
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 using Teremok.SharedApi.errors;
 using Teremok.SharedCore.errs;
 
@@ -11,7 +13,9 @@ public sealed class ValidatedRequestFilter<TRequest, TInput> : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) {
         var http = context.HttpContext;
-        if (!http.Request.HasJsonContentType()) {
+        if (!http.Request.HasJsonContentType() ||
+            !MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var contentType) ||
+            !SupportedCharset(HeaderUtilities.RemoveQuotes(contentType.Charset).Value)) {
             return new Err("request.content_type", ErrCategory.UnsupportedMediaType).ToHttpResult(http);
         }
         TRequest? request;
@@ -31,6 +35,15 @@ public sealed class ValidatedRequestFilter<TRequest, TInput> : IEndpointFilter
         if (validated.IsErr(out var err)) { return err.ToHttpResult(http); }
         http.Items[typeof(TInput)] = validated.AsSuccess();
         return await next(context);
+    }
+
+    private static bool SupportedCharset(string? charset) {
+        if (string.IsNullOrEmpty(charset)) { return true; }
+        try {
+            _ = Encoding.GetEncoding(charset);
+            return true;
+        }
+        catch (ArgumentException) { return false; }
     }
 }
 

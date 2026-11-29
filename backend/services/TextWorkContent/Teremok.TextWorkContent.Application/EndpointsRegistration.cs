@@ -7,6 +7,9 @@ public static class EndpointsRegistration
 {
     public static void MapServiceEndpoints(this IEndpointRouteBuilder endpoints) {
         endpoints.MapGetContent();
+        endpoints.MapGetInternalContent();
+        endpoints.MapGetFragment();
+        endpoints.MapGetRole();
         endpoints.MapGetContentStatistics();
     }
 }

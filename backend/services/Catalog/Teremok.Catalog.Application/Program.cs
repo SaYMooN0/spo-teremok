@@ -1,16 +1,26 @@
 using Teremok.Catalog.Application;
+using Teremok.Catalog.Application.event_handlers;
+using Teremok.Catalog.Database;
+using Teremok.Catalog.Messaging;
 using Teremok.SharedApi.auth;
 using Teremok.SharedApi.errors;
+using Teremok.SharedDatabase;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddOpenApi();
 builder.Services.AddTeremokAuthentication(builder.Configuration);
-// TODO: service credentials (Service policy), repositories, migrations, outbox and consumers.
-// This is a reference scaffold, not a deployment-ready application.
+builder.Services.AddCatalogDatabase(builder.Configuration);
+builder.Services.AddCatalogMessaging(builder.Configuration, WorkContentReadyHandler.Handle);
+builder.Services.AddServiceHttpClient(builder.Configuration, "AUTH_API_URL");
+builder.Services.AddServiceHttpClient(builder.Configuration, "DRAFTS_API_URL");
+builder.Services.AddServiceHttpClient(builder.Configuration, "RECORDINGS_API_URL");
+
 var app = builder.Build();
-app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseTeremokErrors();
 app.UseAuthentication();
 app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.MapOpenApi(); }
+app.MapGet("/health", () => Results.Ok()).AllowAnonymous();
 app.MapServiceEndpoints();
+await PostgresMigrations.Start(app.Services, typeof(DatabaseRegistration).Assembly);
 app.Run();

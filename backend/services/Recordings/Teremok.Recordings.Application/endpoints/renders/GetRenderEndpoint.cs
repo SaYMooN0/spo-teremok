@@ -1,4 +1,4 @@
-using Teremok.SharedApi.errors;
+using Teremok.Recordings.Core;
 using Teremok.SharedCore.errs;
 
 namespace Teremok.Recordings.Application.endpoints.renders;
@@ -6,13 +6,14 @@ namespace Teremok.Recordings.Application.endpoints.renders;
 public static class GetRenderEndpoint
 {
     public static void MapGetRender(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/api/v1/renders/{id:guid}", ["GET"], Handle).AllowAnonymous().WithName("Recordings.GetRender");
+        endpoints.MapGet("/api/v1/renders/{id:guid}", Handle).AllowAnonymous().WithName("Recordings.GetRender");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: Public if succeeded; unfinished/failed require owner authorization inside handler.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
+    private static async Task<IResult> Handle(Guid id, HttpContext http, IRecordingsRepository repository,
+        CancellationToken ct) {
+        var owner = RecordingResponses.Owner(http.User);
+        var job = await repository.GetRender(id, RecordingResponses.CanViewPrivate(http.User), owner, ct);
+        return job is null ? RecordingResponses.Error(http, "recordings.render_not_found", ErrCategory.NotFound)
+            : Results.Ok(RecordingResponses.Render(job));
     }
 }

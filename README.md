@@ -1,11 +1,33 @@
-# spo-teremok
+# Теремок
 
-Эталонный каркас для агента, не готовое приложение. Задача реализации — [PROMPT.md](PROMPT.md).
+Веб-приложение для совместной озвучки произведений. Администратор публикует текст с ролями, пользователи записывают дубли и публикуют озвучки ролей. Готовые сборки доступны в каталоге без входа.
 
-- C# проекты, зависимости и SQL-заготовки: backend/Teremok.slnx.
-- Примеры: Auth.Core/users/Email.cs, Auth.Application/endpoints/auth/RegisterEndpoint.cs, GetMeEndpoint.cs, Auth.Database/users/UsersRepository.cs.
-- Общие Err/валидация: backend/shared/SharedCore, SharedApi.
-- Пример Svelte page-state: frontend/src/routes/(app)/studio/[workId]/[roleId].
-- Версии и форматирование: global.json, .node-version, .editorconfig, Directory.Packages.props, frontend/package.json, frontend/.prettierrc.
+## Локальный запуск
 
-TODO и HTTP 501 отмечают места будущей реализации. Auth-примеры также не заменяют завершённую регистрацию/подтверждение/сессии. Инфраструктура пока задана в deploy/topology.json, не запущена. После реализации: один Compose, один домен, HTTPS; минимальные команды добавить сюда.
+Скопируйте `.env.example` в `.env`. Задайте отдельные пароли PostgreSQL, JWT-ключ и внутренний ключ сервисов через `openssl rand -hex 32`. Заполните также пароли MinIO и данные первого администратора. После первого входа смените временный пароль. Запуск использует Docker Compose v2.
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml --profile dev up -d --build
+```
+
+Веб открыт на `http://localhost:3000`, письма доступны на `http://localhost:8025`. Миграции пяти баз выполняются автоматически до готовности API. Для сборки из исходников используйте .NET и Node из `global.json` и `.node-version`.
+
+## Импорт произведений
+
+```sh
+docker compose run --rm --no-deps importer --file /data/work.json --validate-only
+docker compose run --rm --no-deps importer --file /data/work.json --email admin@example.test
+```
+
+Импортёр запросит пароль в терминале. Он читает `examples/` или каталог из `IMPORT_DIR`. Повтор идентичного JSON возвращает тот же черновик. После импорта откройте произведение в админке и опубликуйте его.
+
+## VPS, обновление и резервные копии
+
+Направьте DNS домена на VPS. Заполните в `.env` `TEREMOK_DOMAIN`, `PUBLIC_ORIGIN=https://ваш-домен`, `ACME_EMAIL` и параметры SMTP. Установите `ASPNETCORE_ENVIRONMENT=Production`. Для SMTP с STARTTLS задайте `Smtp__EnableSsl=true` и соответствующий порт. Публично доступны только порты Traefik 80/443.
+
+```sh
+docker compose --profile edge up -d --build
+docker compose --profile edge ps
+```
+
+Для согласованной резервной копии остановите стек и скопируйте тома PostgreSQL, Kafka, MinIO и Traefik. Храните копию `.env` отдельно с ограниченным доступом. При восстановлении заполните тома из одной копии до запуска. Для обновления после резервного копирования обновите рабочую ветку и повторите `up -d --build`.

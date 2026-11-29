@@ -1,5 +1,5 @@
 <script lang="ts">
-	import PagePlaceholder from '#lib/components/feedback/PagePlaceholder.svelte';
+	import AuthForm from '../_c_pages_shared/AuthForm.svelte';
 </script>
 
-<PagePlaceholder title="Новый пароль" description="Одноразовый токен, срок 30 минут." />
+<AuthForm mode="reset-password" />

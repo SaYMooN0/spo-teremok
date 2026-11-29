@@ -1,0 +1,449 @@
+<script lang="ts">
+	import { goto, invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import {
+		Add01Icon,
+		ArrowDown01Icon,
+		ArrowUp01Icon,
+		Delete02Icon
+	} from '@hugeicons/core-free-icons';
+	import { untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import Feedback from '#lib/components/_c_shared/Feedback.svelte';
+	import Icon from '#lib/components/layout/Icon.svelte';
+	import { apiRequest, jsonRequest } from '#lib/ts/backend-communication/api-client.ts';
+	import type { Err } from '#lib/ts/errors/err.ts';
+	import type { AdminWork, WorkInput } from '#lib/ts/work/contracts.ts';
+
+	let { work }: { work?: AdminWork } = $props();
+	const initial = $derived(
+		work
+			? {
+					title: work.title,
+					author: work.author,
+					description: work.description,
+					roles: work.document.roles,
+					segments: work.document.segments
+				}
+			: { title: '', author: '', description: '', roles: [], segments: [] }
+	);
+	const copy = (): WorkInput => JSON.parse(JSON.stringify(initial)) as WorkInput;
+	let model = $state<WorkInput>(untrack(copy));
+	let errs = $state<Err[]>([]);
+	let busy = $state<'save' | 'publish' | 'delete' | ''>('');
+	let confirmDelete = $state(false);
+	const readonly = $derived(work?.status === 'Published');
+	const pending = $derived(readonly && !work?.contentReady);
+	const requestPath = $derived('/api/v1/admin/works' + (work ? '/' + work.id : ''));
+	const allFields = $derived(
+		new Set([
+			'title',
+			'author',
+			'description',
+			'roles',
+			'segments',
+			...model.roles.flatMap((_, i) => [`roles[${i}].name`, `roles[${i}].key`]),
+			...model.segments.flatMap((s, i) => [
+				`segments[${i}].title`,
+				`segments[${i}].fragments`,
+				...s.fragments.flatMap((_, j) => [
+					`segments[${i}].fragments[${j}].text`,
+					`segments[${i}].fragments[${j}].roleKey`
+				])
+			])
+		])
+	);
+	$effect(() => {
+		if (pending) {
+			const timer = setInterval(() => void invalidateAll(), 2500);
+			return () => clearInterval(timer);
+		}
+	});
+
+	function move<T>(items: T[], index: number, delta: number) {
+		const next = index + delta;
+		const current = items[index];
+		const target = items[next];
+		if (current === undefined || target === undefined) return;
+		items[next] = current;
+		items[index] = target;
+	}
+
+	function addRole() {
+		model.roles.push({ key: 'role-' + crypto.randomUUID(), name: '' });
+	}
+	function addSegment() {
+		model.segments.push({ key: 'segment-' + crypto.randomUUID(), title: '', fragments: [] });
+	}
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (busy || readonly) return;
+		const publish = (event.submitter as HTMLButtonElement | null)?.value === 'publish';
+		busy = publish ? 'publish' : 'save';
+		errs = [];
+		try {
+			const saved = await apiRequest<AdminWork>(
+				fetch,
+				requestPath,
+				jsonRequest(work ? 'PUT' : 'POST', model)
+			);
+			if (!saved.isSuccess) {
+				errs = saved.errs;
+				return;
+			}
+			if (publish && work) {
+				const result = await apiRequest<AdminWork>(
+					fetch,
+					requestPath + '/publish',
+					jsonRequest('POST')
+				);
+				if (!result.isSuccess) {
+					errs = result.errs;
+					return;
+				}
+				toast.success('Произведение опубликовано');
+			} else {
+				toast.success('Черновик сохранён');
+			}
+			if (!work)
+				await goto(resolve('/(admin)/admin/works/[workId]', { workId: saved.data.id }), {
+					invalidateAll: true
+				});
+			else await invalidateAll();
+		} finally {
+			busy = '';
+		}
+	}
+
+	async function remove() {
+		if (!work || busy || readonly) return;
+		busy = 'delete';
+		errs = [];
+		try {
+			const result = await apiRequest<void>(fetch, requestPath, jsonRequest('DELETE'));
+			if (result.isSuccess) {
+				toast.success('Черновик удалён');
+				await goto(resolve('/(admin)/admin/works'), { invalidateAll: true });
+			} else errs = result.errs;
+		} finally {
+			busy = '';
+		}
+	}
+</script>
+
+<div class="page-heading">
+	<div class="stack">
+		<a class="link" href={resolve('/(admin)/admin/works')}>К произведениям</a>
+		<h1>{work?.title ?? 'Новое произведение'}</h1>
+	</div>
+	{#if work}
+		<span class="badge" class:positive={readonly && !pending}>
+			{pending ? 'Готовится к показу' : readonly ? 'Опубликовано' : 'Черновик'}
+		</span>
+	{/if}
+</div>
+{#if pending}
+	<p class="notice" role="status">Текст готовится к показу в библиотеке.</p>
+{:else if readonly && work}
+	<p>
+		<a class="link" href={resolve('/(public)/works/[workId]', { workId: work.id })}>
+			Открыть в библиотеке
+		</a>
+	</p>
+{/if}
+
+<form class="stack" onsubmit={save}>
+	<section class="panel stack">
+		<h2>О произведении</h2>
+		<div class="field">
+			<label for="work-title">Название</label>
+			<input id="work-title" required maxlength="200" bind:value={model.title} {readonly} />
+			<Feedback {errs} field="title" />
+		</div>
+		<div class="field">
+			<label for="work-author">Автор</label>
+			<input id="work-author" required maxlength="200" bind:value={model.author} {readonly} />
+			<Feedback {errs} field="author" />
+		</div>
+		<div class="field">
+			<label for="work-description">Описание</label>
+			<textarea
+				id="work-description"
+				maxlength="4000"
+				rows="4"
+				bind:value={model.description}
+				{readonly}></textarea>
+			<Feedback {errs} field="description" />
+		</div>
+	</section>
+	<section class="panel stack">
+		<h2>Роли</h2>
+		{#if model.roles.length === 0}<p class="muted">Ролей пока нет.</p>{/if}
+		{#each model.roles as role, i (role.key)}
+			<div class="row">
+				<div class="field editor-field">
+					<label for={'role-' + role.key}>Название роли {i + 1}</label>
+					<input
+						id={'role-' + role.key}
+						required
+						maxlength="160"
+						bind:value={role.name}
+						{readonly}
+					/>
+					<Feedback {errs} field={`roles[${i}].name`} />
+					<Feedback {errs} field={`roles[${i}].key`} />
+				</div>
+				{#if !readonly}
+					<button
+						type="button"
+						class="icon-button"
+						title="Удалить роль"
+						aria-label={'Удалить роль ' + (role.name || i + 1)}
+						disabled={!!busy ||
+							model.segments.some((s) =>
+								s.fragments.some((f) => f.roleKey === role.key)
+							)}
+						onclick={() => model.roles.splice(i, 1)}
+					>
+						<Icon icon={Delete02Icon} size={18} />
+					</button>
+				{/if}
+			</div>
+		{/each}
+		<Feedback {errs} field="roles" />
+		{#if !readonly}
+			<div>
+				<button class="button secondary" type="button" onclick={addRole} disabled={!!busy}>
+					<Icon icon={Add01Icon} size={18} /> Добавить роль
+				</button>
+			</div>
+		{/if}
+	</section>
+	<section class="panel stack">
+		<h2>Сегменты и реплики</h2>
+		{#if model.segments.length === 0}<p class="muted">Сегментов пока нет.</p>{/if}
+		{#each model.segments as segment, i (segment.key)}
+			<fieldset class="stack segment">
+				<legend>Сегмент {i + 1}</legend>
+				<div class="row editor-row">
+					<div class="field editor-field">
+						<label for={'segment-' + segment.key}>Название сегмента</label>
+						<input
+							id={'segment-' + segment.key}
+							required
+							maxlength="200"
+							bind:value={segment.title}
+							{readonly}
+						/>
+						<Feedback {errs} field={`segments[${i}].title`} />
+					</div>
+					{#if !readonly}
+						<div class="row">
+							<button
+								type="button"
+								class="icon-button"
+								title="Поднять сегмент"
+								aria-label={'Поднять сегмент ' + (i + 1)}
+								disabled={!!busy || i === 0}
+								onclick={() => move(model.segments, i, -1)}
+							>
+								<Icon icon={ArrowUp01Icon} size={18} />
+							</button>
+							<button
+								type="button"
+								class="icon-button"
+								title="Опустить сегмент"
+								aria-label={'Опустить сегмент ' + (i + 1)}
+								disabled={!!busy || i === model.segments.length - 1}
+								onclick={() => move(model.segments, i, 1)}
+							>
+								<Icon icon={ArrowDown01Icon} size={18} />
+							</button>
+							<button
+								type="button"
+								class="icon-button"
+								title="Удалить сегмент"
+								aria-label={'Удалить сегмент ' + (i + 1)}
+								disabled={!!busy}
+								onclick={() => model.segments.splice(i, 1)}
+							>
+								<Icon icon={Delete02Icon} size={18} />
+							</button>
+						</div>
+					{/if}
+				</div>
+				{#each segment.fragments as fragment, j (fragment.key)}
+					<div class="stack fragment">
+						<div class="row editor-row">
+							<div class="field editor-field">
+								<label for={'fragment-role-' + fragment.key}>
+									Роль в реплике {j + 1}
+								</label>
+								<select
+									id={'fragment-role-' + fragment.key}
+									bind:value={fragment.roleKey}
+									required
+									disabled={readonly}
+								>
+									{#each model.roles as role (role.key)}<option value={role.key}>
+											{role.name || 'Роль без названия'}
+										</option>{/each}
+								</select>
+								<Feedback {errs} field={`segments[${i}].fragments[${j}].roleKey`} />
+							</div>
+							{#if !readonly}
+								<div class="row">
+									<button
+										type="button"
+										class="icon-button"
+										title="Поднять реплику"
+										aria-label={'Поднять реплику ' + (j + 1)}
+										disabled={!!busy || j === 0}
+										onclick={() => move(segment.fragments, j, -1)}
+									>
+										<Icon icon={ArrowUp01Icon} size={18} />
+									</button>
+									<button
+										type="button"
+										class="icon-button"
+										title="Опустить реплику"
+										aria-label={'Опустить реплику ' + (j + 1)}
+										disabled={!!busy || j === segment.fragments.length - 1}
+										onclick={() => move(segment.fragments, j, 1)}
+									>
+										<Icon icon={ArrowDown01Icon} size={18} />
+									</button>
+									<button
+										type="button"
+										class="icon-button"
+										title="Удалить реплику"
+										aria-label={'Удалить реплику ' + (j + 1)}
+										disabled={!!busy}
+										onclick={() => segment.fragments.splice(j, 1)}
+									>
+										<Icon icon={Delete02Icon} size={18} />
+									</button>
+								</div>
+							{/if}
+						</div>
+						<div class="field">
+							<label for={'fragment-text-' + fragment.key}>
+								Текст реплики {j + 1}
+							</label>
+							<textarea
+								id={'fragment-text-' + fragment.key}
+								rows="3"
+								bind:value={fragment.text}
+								required
+								{readonly}></textarea>
+							<Feedback {errs} field={`segments[${i}].fragments[${j}].text`} />
+						</div>
+					</div>
+				{/each}
+				<Feedback {errs} field={`segments[${i}].fragments`} />
+				{#if !readonly}
+					<div>
+						<button
+							class="button secondary"
+							type="button"
+							disabled={!!busy || !model.roles.length}
+							onclick={() =>
+								segment.fragments.push({
+									key: 'line-' + crypto.randomUUID(),
+									roleKey: model.roles[0]?.key ?? '',
+									text: ''
+								})}
+						>
+							<Icon icon={Add01Icon} size={18} /> Добавить реплику
+						</button>
+					</div>
+				{/if}
+			</fieldset>
+		{/each}
+		<Feedback {errs} field="segments" />
+		{#if !readonly}
+			<div>
+				<button
+					class="button secondary"
+					type="button"
+					onclick={addSegment}
+					disabled={!!busy}
+				>
+					<Icon icon={Add01Icon} size={18} /> Добавить сегмент
+				</button>
+			</div>
+		{/if}
+	</section>
+	<Feedback errs={errs.filter((err) => !err.field || !allFields.has(err.field))} />
+	{#if !readonly}
+		<div class="actions">
+			<button class="button" type="submit" value="save" disabled={!!busy}>
+				{busy === 'save' ? 'Сохраняем…' : 'Сохранить черновик'}
+			</button>
+			{#if work}
+				<button class="button secondary" type="submit" value="publish" disabled={!!busy}>
+					{busy === 'publish' ? 'Публикуем…' : 'Сохранить и опубликовать'}
+				</button>
+				<button
+					class="button danger"
+					type="button"
+					disabled={!!busy}
+					onclick={() => {
+						confirmDelete = true;
+					}}
+				>
+					Удалить
+				</button>
+			{/if}
+		</div>
+		{#if confirmDelete}
+			<div class="notice stack">
+				<span>Удалить черновик произведения?</span>
+				<div class="actions">
+					<button class="button danger" type="button" disabled={!!busy} onclick={remove}>
+						Удалить черновик
+					</button>
+					<button
+						class="button secondary"
+						type="button"
+						disabled={!!busy}
+						onclick={() => {
+							confirmDelete = false;
+						}}
+					>
+						Отмена
+					</button>
+				</div>
+			</div>
+		{/if}
+	{/if}
+</form>
+
+<style>
+	.editor-field {
+		flex: 1;
+		min-width: 12rem;
+	}
+
+	.editor-row {
+		align-items: end;
+	}
+
+	.segment {
+		padding: 1rem;
+		border: 1px solid var(--line);
+		border-radius: 0.75rem;
+		min-inline-size: 0;
+	}
+
+	.segment legend {
+		padding: 0 0.25rem;
+		font-weight: 600;
+	}
+
+	.fragment {
+		padding: 0.75rem 0;
+		border-top: 1px solid var(--line);
+	}
+</style>

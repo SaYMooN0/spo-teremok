@@ -23,8 +23,7 @@
 			"drafts",
 			"recordings"
 		],
-		"separateDatabaseCredentials": true,
-		"optionalDevPort": "127.0.0.1:15432"
+		"separateDatabaseCredentials": true
 	},
 	"kafka": {
 		"mode": "KRaft",
@@ -39,5 +38,5 @@
 	"storage": "Private S3/MinIO bucket, persistent volume",
 	"developmentMail": "Mailpit",
 	"productionMail": "SMTP from environment",
-	"todo": "Implement working Compose, Dockerfiles and readiness; this file is a topology specification, not deployment."
+	"compose": "compose.yaml; edge profile adds Traefik, dev profile adds Mailpit"
 }

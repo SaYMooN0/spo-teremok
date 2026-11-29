@@ -1,5 +1,8 @@
-export function recordingRange(text: string) {
-	const words = text.match(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+export function recordingRange(text: string | number) {
+	const words =
+		typeof text === 'number'
+			? text
+			: (text.match(/[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu)?.length ?? 0);
 	return {
 		minSeconds: Math.max(0.5, words / 5),
 		maxSeconds: Math.min(240, Math.max(8, words * 1.5 + 5))

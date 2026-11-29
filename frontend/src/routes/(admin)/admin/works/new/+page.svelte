@@ -1,5 +1,6 @@
 <script lang="ts">
-	import PagePlaceholder from '#lib/components/feedback/PagePlaceholder.svelte';
+	import WorkEditor from '../_c_pages_shared/WorkEditor.svelte';
 </script>
 
-<PagePlaceholder title="Новое произведение" description="Метаданные, роли, сегменты, реплики." />
+<svelte:head><title>Новое произведение — Теремок</title></svelte:head>
+<WorkEditor />

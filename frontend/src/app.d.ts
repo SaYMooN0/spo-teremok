@@ -1,7 +1,11 @@
+import type { User } from '#lib/server/api.ts';
+
 declare global {
 	namespace App {
 		interface Locals {
-			user: { id: string; displayName: string; isAdmin: boolean } | null;
+			user: User | null;
+			accessToken?: string;
+			requestId: string;
 		}
 	}
 }
