@@ -1,4 +1,6 @@
-using Teremok.SharedApi.errors;
+using Teremok.Auth.Application.security;
+using Teremok.Auth.Core.users;
+using Teremok.SharedApi.validation;
 using Teremok.SharedCore.errs;
 
 namespace Teremok.Auth.Application.endpoints.auth;
@@ -6,13 +8,19 @@ namespace Teremok.Auth.Application.endpoints.auth;
 public static class UpdateProfileEndpoint
 {
     public static void MapUpdateProfile(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/api/v1/auth/profile", ["PATCH"], Handle).RequireAuthorization().WithName("Auth.UpdateProfile");
+        endpoints.MapPatch("/api/v1/auth/profile", Handle).RequireAuthorization()
+            .WithValidatedRequest<Request, string>().WithName("Auth.UpdateProfile");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: Update own display name, outbox UserDisplayNameChanged.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
+    private static async Task<IResult> Handle(HttpContext http, IUsersRepository users, CancellationToken ct) {
+        var identity = AuthTokens.ReadIdentity(http.User);
+        if (identity is null) { return AuthRequests.SessionRequired(http); }
+        var user = await users.UpdateDisplayName(identity, http.Validated<string>(), http.TraceIdentifier, ct);
+        return user is null ? AuthRequests.SessionRequired(http) : Results.Ok(UserResponse.From(user));
+    }
+
+    private sealed record Request(string? DisplayName) : IValidatedRequest<string>
+    {
+        public ErrOr<string> Validate() => AuthRequests.DisplayName(DisplayName);
     }
 }

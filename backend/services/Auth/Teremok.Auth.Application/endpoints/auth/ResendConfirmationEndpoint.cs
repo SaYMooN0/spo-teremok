@@ -1,18 +1,20 @@
-using Teremok.SharedApi.errors;
-using Teremok.SharedCore.errs;
+using Teremok.Auth.Application.security;
+using Teremok.Auth.Core.users;
+using Teremok.SharedApi.validation;
 
 namespace Teremok.Auth.Application.endpoints.auth;
 
 public static class ResendConfirmationEndpoint
 {
     public static void MapResendConfirmation(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/api/v1/auth/resend-confirmation", ["POST"], Handle).AllowAnonymous().WithName("Auth.ResendConfirmation");
+        endpoints.MapPost("/api/v1/auth/resend-confirmation", Handle).AllowAnonymous()
+            .RequireRateLimiting(AuthRateLimits.SendMail)
+            .WithValidatedRequest<EmailRequest, Email>().WithName("Auth.ResendConfirmation");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: Rate limit; do not reveal whether an email exists.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
+    private static async Task<IResult> Handle(HttpContext http, IUsersRepository users,
+        AuthTokens tokens, CancellationToken ct) {
+        await users.IssueEmailToken(http.Validated<Email>(), tokens.NewEmailToken(EmailTokenPurpose.Confirmation), ct);
+        return Results.Accepted();
     }
 }

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
   <ItemGroup>
     <ProjectReference Include="../Teremok.Renderer.Core/Teremok.Renderer.Core.csproj" />
+    <ProjectReference Include="../../../shared/SharedApi/Teremok.SharedApi.csproj" />
     <ProjectReference Include="../Teremok.Renderer.Messaging/Teremok.Renderer.Messaging.csproj" />
     <ProjectReference Include="../Teremok.Renderer.Rendering/Teremok.Renderer.Rendering.csproj" />
   </ItemGroup>

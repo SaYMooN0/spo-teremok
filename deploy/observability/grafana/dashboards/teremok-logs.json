@@ -1,0 +1,124 @@
+{
+  "uid": "teremok-logs",
+  "title": "Теремок · Логи",
+  "schemaVersion": 42,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Сервис",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "teremok-loki"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "query": "label_values({job=\"teremok\"}, service_name)",
+        "refresh": 2,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "category",
+        "label": "Категория",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "teremok-loki"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "query": "label_values({job=\"teremok\"}, category)",
+        "refresh": 2,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "level",
+        "label": "Уровень",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "teremok-loki"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "query": "label_values({job=\"teremok\"}, level)",
+        "refresh": 2,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "text",
+        "label": "Поиск в логах",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Логи",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "teremok-loki"
+      },
+      "gridPos": {
+        "h": 24,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{job=\"teremok\",service_name=~\"${service:regex}\",category=~\"${category:regex}\",level=~\"${level:regex}\"} |= ${text:json} | json | drop __error__, __error_details__ | line_format \"{{ if .Message }}{{ .Message }}{{ else }}{{ __line__ }}{{ end }}\"",
+          "queryType": "range",
+          "maxLines": 100,
+          "direction": "backward",
+          "editorMode": "code",
+          "datasource": {
+            "type": "loki",
+            "uid": "teremok-loki"
+          }
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLevel": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "showControls": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "detailsMode": "inline",
+        "enableInfiniteScrolling": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      }
+    }
+  ]
+}

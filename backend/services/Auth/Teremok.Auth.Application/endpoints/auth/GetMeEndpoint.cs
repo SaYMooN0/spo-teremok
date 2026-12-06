@@ -1,28 +1,24 @@
+using Teremok.Auth.Application.security;
 using Teremok.Auth.Core.users;
-using Teremok.SharedApi.errors;
-using Teremok.SharedCore.errs;
-using Teremok.SharedCore.ids;
 
 namespace Teremok.Auth.Application.endpoints.auth;
 
 public static class GetMeEndpoint
 {
     public static void MapGetMe(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapGet("/api/v1/auth/me", Handle).RequireAuthorization().WithName("Auth.Me");
+        endpoints.MapGet("/api/v1/auth/me", Handle).RequireAuthorization("Session").WithName("Auth.Me");
     }
 
     private static async Task<IResult> Handle(HttpContext http, IUsersRepository users, CancellationToken ct) {
-        if (!Guid.TryParse(http.User.FindFirst("sub")?.Value, out var rawId)) {
-            return new Err("auth.required", ErrCategory.Unauthorized).ToHttpResult(http);
+        var identity = AuthTokens.ReadIdentity(http.User);
+        if (identity is null) { return AuthRequests.SessionRequired(http); }
+        var user = await users.FindActiveUser(identity, ct);
+        if (user is null ||
+            !http.User.HasClaim("email_confirmed", user.EmailConfirmed ? "true" : "false") ||
+            !http.User.HasClaim("must_change_password", user.MustChangePassword ? "true" : "false") ||
+            !http.User.HasClaim("role", user.Role)) {
+            return AuthRequests.SessionRequired(http);
         }
-        var id = UserId.Create(rawId);
-        if (id.IsErr(out _)) { return new Err("auth.required", ErrCategory.Unauthorized).ToHttpResult(http); }
-        var user = await users.FindById(id.AsSuccess(), ct);
-        return user is null ? new Err("auth.required", ErrCategory.Unauthorized).ToHttpResult(http) :
-            Results.Ok(new Response(user.Id.Value, user.Email.Value, user.DisplayName,
-                user.IsAdmin, user.EmailConfirmed, user.MustChangePassword));
+        return Results.Ok(UserResponse.From(user));
     }
-
-    public sealed record Response(Guid Id, string Email, string DisplayName, bool IsAdmin,
-        bool EmailConfirmed, bool MustChangePassword);
 }

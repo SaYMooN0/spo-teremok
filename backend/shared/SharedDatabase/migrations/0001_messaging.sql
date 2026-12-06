@@ -9,3 +9,4 @@ CREATE TABLE inbox (
     consumer text NOT NULL, event_id uuid NOT NULL, processed_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (consumer, event_id)
 );
+CREATE INDEX ix_outbox_aggregate_pending ON outbox(aggregate_id,occurred_at,id) WHERE published_at IS NULL;

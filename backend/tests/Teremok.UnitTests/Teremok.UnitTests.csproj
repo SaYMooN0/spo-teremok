@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../services/Auth/Teremok.Auth.Application/Teremok.Auth.Application.csproj" />
+    <ProjectReference Include="../../services/DraftRecordings/Teremok.DraftRecordings.Application/Teremok.DraftRecordings.Application.csproj" />
+    <ProjectReference Include="../../services/Recordings/Teremok.Recordings.Database/Teremok.Recordings.Database.csproj" />
+    <ProjectReference Include="../../services/TextWorkContent/Teremok.TextWorkContent.Application/Teremok.TextWorkContent.Application.csproj" />
+    <ProjectReference Include="../../shared/SharedCore/Teremok.SharedCore.csproj" />
+  </ItemGroup>
+</Project>

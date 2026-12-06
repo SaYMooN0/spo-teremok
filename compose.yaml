@@ -1,0 +1,328 @@
+name: spo-teremok
+
+x-kafka: &kafka
+  Kafka__BootstrapServers: kafka:9092
+x-apis: &apis
+  AUTH_API_URL: http://auth:8080
+  CATALOG_API_URL: http://catalog:8080
+  CONTENT_API_URL: http://content:8080
+  DRAFTS_API_URL: http://drafts:8080
+  RECORDINGS_API_URL: http://recordings:8080
+x-backend-logging: &backend-logging
+  Logging__LogLevel__Default: "${APP_LOG_LEVEL:-Information}"
+  Logging__LogLevel__Microsoft: "${FRAMEWORK_LOG_LEVEL:-Warning}"
+  Logging__LogLevel__Microsoft.Hosting.Lifetime: "${FRAMEWORK_LOG_LEVEL:-Warning}"
+  Logging__LogLevel__Npgsql: "${FRAMEWORK_LOG_LEVEL:-Warning}"
+x-backend-env: &backend-env
+  <<: [*kafka, *apis, *backend-logging]
+  ASPNETCORE_URLS: http://+:8080
+  ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
+  Jwt__Issuer: spo-teremok
+  Jwt__Audience: spo-teremok-api
+  Jwt__SigningKey: "${Jwt__SigningKey:?Configure Jwt__SigningKey}"
+  SERVICE_CREDENTIAL: "${SERVICE_CREDENTIAL:?Configure SERVICE_CREDENTIAL}"
+x-storage: &storage
+  S3__Endpoint: http://minio:9000
+  S3__Bucket: teremok
+  S3__AccessKey: "${S3__AccessKey:?Configure S3__AccessKey}"
+  S3__SecretKey: "${S3__SecretKey:?Configure S3__SecretKey}"
+x-api-health: &api-health
+  test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health"]
+  interval: 10s
+  timeout: 3s
+  retries: 5
+  start_period: 30s
+x-backend: &backend
+  restart: unless-stopped
+  healthcheck: *api-health
+  depends_on:
+    postgres: {condition: service_healthy}
+    kafka-init: {condition: service_completed_successfully}
+x-backend-build: &backend-build
+  context: .
+  dockerfile: deploy/backend.Dockerfile
+
+services:
+  postgres:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}"
+      AUTH_DB_PASSWORD: "${AUTH_DB_PASSWORD:?Configure AUTH_DB_PASSWORD}"
+      CATALOG_DB_PASSWORD: "${CATALOG_DB_PASSWORD:?Configure CATALOG_DB_PASSWORD}"
+      CONTENT_DB_PASSWORD: "${CONTENT_DB_PASSWORD:?Configure CONTENT_DB_PASSWORD}"
+      DRAFTS_DB_PASSWORD: "${DRAFTS_DB_PASSWORD:?Configure DRAFTS_DB_PASSWORD}"
+      RECORDINGS_DB_PASSWORD: "${RECORDINGS_DB_PASSWORD:?Configure RECORDINGS_DB_PASSWORD}"
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./deploy/postgres/01-databases.sh:/docker-entrypoint-initdb.d/01-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.8.5-alpine3.23
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 64m
+    tmpfs: ["/data"]
+    networks: [fragment-cache]
+
+  kafka:
+    image: apache/kafka:4.2.0
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: 5q2C6BLZQwGMW3EFU48MtQ
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_MESSAGE_MAX_BYTES: 8388608
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_REPLICA_FETCH_MAX_BYTES: 8388608
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx768m
+    volumes:
+      - kafka:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  kafka-init:
+    image: apache/kafka:4.2.0
+    entrypoint: ["/bin/sh", "/init-topics.sh"]
+    volumes:
+      - ./deploy/kafka/init.sh:/init-topics.sh:ro
+    depends_on:
+      kafka: {condition: service_healthy}
+
+  minio:
+    build:
+      context: .
+      dockerfile: deploy/minio.Dockerfile
+      target: server
+    command: ["server", "/data"]
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Configure MINIO_ROOT_USER}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Configure MINIO_ROOT_PASSWORD}"
+      MINIO_BROWSER: "off"
+    volumes:
+      - minio:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+
+  minio-init:
+    build:
+      context: .
+      dockerfile: deploy/minio.Dockerfile
+      target: client
+    entrypoint: ["/bin/sh", "/init-minio.sh"]
+    environment:
+      <<: *storage
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Configure MINIO_ROOT_USER}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Configure MINIO_ROOT_PASSWORD}"
+    volumes:
+      - ./deploy/minio/init.sh:/init-minio.sh:ro
+      - ./deploy/minio/teremok-policy.json:/teremok-policy.json:ro
+    depends_on:
+      minio: {condition: service_healthy}
+
+  mailpit:
+    image: axllent/mailpit:v1.27.11
+    profiles: [dev]
+    restart: unless-stopped
+    ports: ["127.0.0.1:8025:8025"]
+
+  auth:
+    <<: *backend
+    build:
+      <<: *backend-build
+      args:
+        PROJECT: backend/services/Auth/Teremok.Auth.Application/Teremok.Auth.Application.csproj
+    command: ["Teremok.Auth.Application.dll"]
+    environment:
+      <<: *backend-env
+      ConnectionStrings__Database: "Host=postgres;Database=auth;Username=auth;Password=${AUTH_DB_PASSWORD}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Configure PUBLIC_ORIGIN}"
+      BFF_AUTH_PROXY_CREDENTIAL: "${BFF_AUTH_PROXY_CREDENTIAL:?Configure BFF_AUTH_PROXY_CREDENTIAL}"
+      BOOTSTRAP_ADMIN_EMAIL: "${BOOTSTRAP_ADMIN_EMAIL:-}"
+      BOOTSTRAP_ADMIN_PASSWORD: "${BOOTSTRAP_ADMIN_PASSWORD:-}"
+      Smtp__Host: "${Smtp__Host:?Configure Smtp__Host}"
+      Smtp__Port: "${Smtp__Port:-587}"
+      Smtp__From: "${Smtp__From:?Configure Smtp__From}"
+      Smtp__Username: "${Smtp__Username:-}"
+      Smtp__Password: "${Smtp__Password:-}"
+      Smtp__EnableSsl: "${Smtp__EnableSsl:-true}"
+
+  catalog:
+    <<: *backend
+    build:
+      <<: *backend-build
+      args:
+        PROJECT: backend/services/Catalog/Teremok.Catalog.Application/Teremok.Catalog.Application.csproj
+    command: ["Teremok.Catalog.Application.dll"]
+    environment:
+      <<: *backend-env
+      ConnectionStrings__Database: "Host=postgres;Database=catalog;Username=catalog;Password=${CATALOG_DB_PASSWORD}"
+
+  content:
+    <<: *backend
+    build:
+      <<: *backend-build
+      args:
+        PROJECT: backend/services/TextWorkContent/Teremok.TextWorkContent.Application/Teremok.TextWorkContent.Application.csproj
+    command: ["Teremok.TextWorkContent.Application.dll"]
+    environment:
+      <<: *backend-env
+      ConnectionStrings__Database: "Host=postgres;Database=content;Username=content;Password=${CONTENT_DB_PASSWORD}"
+      FragmentCache__Endpoint: "${FRAGMENT_CACHE_ENDPOINT-redis:6379}"
+      FragmentCache__TtlSeconds: "${FRAGMENT_CACHE_TTL_SECONDS:-3600}"
+      FragmentCache__TimeoutMilliseconds: "${FRAGMENT_CACHE_TIMEOUT_MS:-250}"
+    networks: [default, fragment-cache]
+
+  drafts:
+    <<: *backend
+    build:
+      <<: *backend-build
+      args:
+        PROJECT: backend/services/DraftRecordings/Teremok.DraftRecordings.Application/Teremok.DraftRecordings.Application.csproj
+        INSTALL_FFMPEG: "true"
+    command: ["Teremok.DraftRecordings.Application.dll"]
+    environment:
+      <<: [*backend-env, *storage]
+      ConnectionStrings__Database: "Host=postgres;Database=drafts;Username=drafts;Password=${DRAFTS_DB_PASSWORD}"
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+      minio-init: {condition: service_completed_successfully}
+
+  recordings:
+    <<: *backend
+    build:
+      <<: *backend-build
+      args:
+        PROJECT: backend/services/Recordings/Teremok.Recordings.Application/Teremok.Recordings.Application.csproj
+    command: ["Teremok.Recordings.Application.dll"]
+    environment:
+      <<: [*backend-env, *storage]
+      ConnectionStrings__Database: "Host=postgres;Database=recordings;Username=recordings;Password=${RECORDINGS_DB_PASSWORD}"
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+      minio-init: {condition: service_completed_successfully}
+
+  renderer:
+    restart: unless-stopped
+    build:
+      <<: *backend-build
+      args:
+        PROJECT: backend/services/Renderer/Teremok.Renderer.Application/Teremok.Renderer.Application.csproj
+        INSTALL_FFMPEG: "true"
+    command: ["Teremok.Renderer.Application.dll"]
+    environment:
+      <<: [*kafka, *storage, *backend-logging]
+      RECORDINGS_API_URL: http://recordings:8080
+      SERVICE_CREDENTIAL: "${SERVICE_CREDENTIAL:?Configure SERVICE_CREDENTIAL}"
+      Renderer__Concurrency: 4
+    depends_on:
+      recordings: {condition: service_healthy}
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *apis
+      HOST: 0.0.0.0
+      PORT: 3000
+      ORIGIN: "${PUBLIC_ORIGIN:?Configure PUBLIC_ORIGIN}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?Configure PUBLIC_ORIGIN}"
+      BODY_SIZE_LIMIT: 101M
+      BFF_AUTH_PROXY_CREDENTIAL: "${BFF_AUTH_PROXY_CREDENTIAL:?Configure BFF_AUTH_PROXY_CREDENTIAL}"
+      ADDRESS_HEADER: x-forwarded-for
+      XFF_DEPTH: 1
+    depends_on:
+      auth: {condition: service_healthy}
+      catalog: {condition: service_healthy}
+      content: {condition: service_healthy}
+      drafts: {condition: service_healthy}
+      recordings: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  importer:
+    profiles: [tools]
+    build:
+      <<: *backend-build
+      args:
+        PROJECT: backend/tools/TextWorkDeployer/TextWorkDeployer.csproj
+    entrypoint: ["dotnet", "TextWorkDeployer.dll"]
+    environment:
+      AUTH_API_URL: http://auth:8080
+      CATALOG_API_URL: http://catalog:8080
+    volumes:
+      - "${IMPORT_DIR:-./examples}:/data:ro"
+
+  traefik:
+    image: traefik:v3.6
+    profiles: [edge]
+    restart: unless-stopped
+    command:
+      - --providers.file.filename=/etc/traefik/routes.yaml
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:-}
+      - --certificatesresolvers.letsencrypt.acme.storage=/certs/acme.json
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.fields.names.RequestPath=drop
+      - --ping=true
+    environment:
+      TEREMOK_DOMAIN: "${TEREMOK_DOMAIN:-teremok.example}"
+    ports: ["80:80", "443:443"]
+    volumes:
+      - traefik:/certs
+      - ./deploy/traefik/routes.yaml:/etc/traefik/routes.yaml:ro
+    depends_on:
+      frontend: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+networks:
+  fragment-cache:
+    internal: true
+
+volumes:
+  postgres:
+  kafka:
+  minio:
+  traefik:

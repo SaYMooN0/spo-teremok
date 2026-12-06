@@ -1,0 +1,149 @@
+logging {
+  level = "info"
+}
+
+loki.source.syslog "compose" {
+  listener {
+    address                = "0.0.0.0:5514"
+    protocol               = "udp"
+    udp_queue_size         = 1024
+    use_incoming_timestamp = true
+    labels                 = { job = "teremok" }
+  }
+  relabel_rules = loki.relabel.compose.rules
+  forward_to    = [loki.process.compose.receiver]
+}
+
+loki.relabel "compose" {
+  forward_to = []
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    regex         = sys.env("LOG_COMPOSE_PROJECT") + ":(.+)"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    regex         = "[^:]+:([a-z-]+)"
+    target_label  = "service_name"
+  }
+  rule {
+    source_labels = ["__syslog_message_severity"]
+    target_label  = "syslog_severity"
+  }
+}
+
+loki.process "compose" {
+  forward_to = [loki.write.local.receiver]
+
+  stage.json {
+    expressions = {
+      category       = "State.LogKind || LogKind",
+      level          = "LogLevel",
+      request_id     = "State.RequestId || RequestId",
+      correlation_id = "State.CorrelationId",
+      render_id      = "State.RenderId",
+    }
+  }
+  stage.labels {
+    values = { category = "" }
+  }
+
+  // App logs are explicit events. Other ASP.NET and runtime output can contain request data.
+  stage.match {
+    selector = "{job=\"teremok\",service_name=~\"auth|catalog|content|drafts|recordings|renderer\",category!~\"business|error|infrastructure\"}"
+    action   = "drop"
+  }
+
+  // Native infrastructure output can contain user input. Preserve lifecycle messages
+  // and severity without storing arbitrary error text.
+  stage.match {
+    selector = `{job="teremok",service_name=~"postgres|kafka|minio|mailpit|traefik|loki|grafana|alloy"} !~ "(?i)^infra: |database system is ready to accept connections|database system is shut down|Kafka Server started|MinIO Object Storage Server|starting on|listening on|Loki started|HTTP Server Listen|now listening for http traffic|level.?[=:].?(warn|error|fatal)|[[:space:]](WARN|ERROR|FATAL|PANIC)[:[:space:]]"`
+    action   = "drop"
+  }
+  stage.match {
+    selector = `{job="teremok",service_name=~"postgres|kafka|minio|mailpit|traefik|loki|grafana"} |~ "(?i)level.?[=:].?(warn|error|fatal)|[[:space:]](WARN|ERROR|FATAL|PANIC)[:[:space:]]"`
+    stage.regex {
+      expression = `(?i)(?:level.?[=:].?|[[:space:]])(?P<level>WARN|ERROR|FATAL|PANIC)(?:[:[:space:]]|"|$)`
+    }
+    stage.replace {
+      expression = "(?s)^(.+)$"
+      replace    = "Infrastructure reported a warning or error"
+    }
+  }
+  // Keep Alloy's readiness and avoid feeding its delivery errors back to the collector.
+  stage.match {
+    selector = `{job="teremok",service_name="alloy"} != "now listening for http traffic"`
+    action   = "drop"
+  }
+  stage.match {
+    selector = `{job="teremok",service_name="redis"} !~ "(?i)ready to accept connections|ready to exit|^[0-9]+:[A-Z] .+ # "`
+    action   = "drop"
+  }
+  stage.match {
+    selector = `{job="teremok",service_name="redis"} |~ "^[0-9]+:[A-Z] .+ # " !~ "(?i)ready to accept connections|ready to exit"`
+    stage.replace {
+      expression = "(?s)^(.+)$"
+      replace    = "Redis reported a warning or error"
+    }
+    stage.template {
+      source   = "level"
+      template = "warn"
+    }
+  }
+  stage.match {
+    selector = `{job="teremok",service_name=~"postgres|redis|kafka|minio|mailpit|traefik|loki|grafana|alloy"} |~ "(?i)database system is ready to accept connections|database system is shut down|Kafka Server started|MinIO Object Storage Server|starting on|listening on|Loki started|HTTP Server Listen|now listening for http traffic|^\\d+:[A-Z] .+ (?:ready to accept connections|redis is now ready to exit)"`
+    stage.regex {
+      expression = "(?i)(?P<message>database system is ready to accept connections|database system is shut down|Kafka Server started|MinIO Object Storage Server|starting on|listening on|Loki started|HTTP Server Listen|now listening for http traffic|ready to accept connections|redis is now ready to exit)"
+    }
+    stage.output {
+      source = "message"
+    }
+    stage.template {
+      source   = "level"
+      template = "info"
+    }
+  }
+  stage.match {
+    selector = "{job=\"teremok\",service_name=\"frontend\",category!~\"business|error|infrastructure\"} !~ `^Listening on http://0[.]0[.]0[.]0:3000$`"
+    action   = "drop"
+  }
+  stage.match {
+    selector = "{job=\"teremok\",service_name=~\"kafka-init|minio-init\"} !~ `^infra: `"
+    action   = "drop"
+  }
+  stage.match {
+    selector = "{job=\"teremok\",service_name=\"importer\"} |~ `^Password: *$`"
+    action   = "drop"
+  }
+
+  stage.template {
+    source   = "category"
+    template = "{{ if .Value }}{{ .Value }}{{ else }}infrastructure{{ end }}"
+  }
+  stage.match {
+    selector = "{job=\"teremok\",syslog_severity=~\"error|err|3\"}"
+    stage.template {
+      source   = "level"
+      template = "{{ if .Value }}{{ .Value }}{{ else }}error{{ end }}"
+    }
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ if .Value }}{{ $level := ToLower .Value }}{{ if eq $level \"information\" }}info{{ else if eq $level \"warning\" }}warn{{ else if or (eq $level \"fatal\") (eq $level \"panic\") }}critical{{ else }}{{ $level }}{{ end }}{{ else }}info{{ end }}"
+  }
+  stage.labels {
+    values = { category = "", level = "" }
+  }
+  stage.label_drop {
+    values = ["syslog_severity"]
+  }
+  stage.structured_metadata {
+    values = { request_id = "", correlation_id = "", render_id = "" }
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

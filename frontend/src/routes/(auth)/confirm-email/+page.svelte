@@ -1,8 +1,5 @@
 <script lang="ts">
-	import PagePlaceholder from '#lib/components/feedback/PagePlaceholder.svelte';
+	import AuthForm from '../_c_pages_shared/AuthForm.svelte';
 </script>
 
-<PagePlaceholder
-	title="Подтверждение email"
-	description="Одноразовая ссылка и повторная отправка письма."
-/>
+<AuthForm mode="confirm-email" />

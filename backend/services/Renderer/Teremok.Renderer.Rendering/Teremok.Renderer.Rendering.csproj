@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Teremok.Renderer.Core/Teremok.Renderer.Core.csproj" />
+    <ProjectReference Include="../../../shared/SharedStorage/Teremok.SharedStorage.csproj" />
   </ItemGroup>
   <ItemGroup>
 

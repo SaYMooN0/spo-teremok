@@ -2,6 +2,7 @@
   <Project Path="shared/SharedCore/Teremok.SharedCore.csproj" />
   <Project Path="shared/SharedApi/Teremok.SharedApi.csproj" />
   <Project Path="shared/SharedDatabase/Teremok.SharedDatabase.csproj" />
+  <Project Path="shared/SharedStorage/Teremok.SharedStorage.csproj" />
   <Project Path="shared/SharedMessaging/Teremok.SharedMessaging.csproj" />
   <Project Path="services/Auth/Teremok.Auth.Core/Teremok.Auth.Core.csproj" />
   <Project Path="services/Auth/Teremok.Auth.Messaging/Teremok.Auth.Messaging.csproj" />
@@ -31,4 +32,5 @@
   <Project Path="services/Renderer/Teremok.Renderer.Rendering/Teremok.Renderer.Rendering.csproj" />
   <Project Path="services/Renderer/Teremok.Renderer.Application/Teremok.Renderer.Application.csproj" />
   <Project Path="tools/TextWorkDeployer/TextWorkDeployer.csproj" />
+  <Project Path="tests/Teremok.UnitTests/Teremok.UnitTests.csproj" />
 </Solution>

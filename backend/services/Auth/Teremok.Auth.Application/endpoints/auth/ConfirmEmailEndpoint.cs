@@ -1,4 +1,6 @@
-using Teremok.SharedApi.errors;
+using Teremok.Auth.Application.security;
+using Teremok.Auth.Core.users;
+using Teremok.SharedApi.validation;
 using Teremok.SharedCore.errs;
 
 namespace Teremok.Auth.Application.endpoints.auth;
@@ -6,13 +8,17 @@ namespace Teremok.Auth.Application.endpoints.auth;
 public static class ConfirmEmailEndpoint
 {
     public static void MapConfirmEmail(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/api/v1/auth/confirm-email", ["POST"], Handle).AllowAnonymous().WithName("Auth.ConfirmEmail");
+        endpoints.MapPost("/api/v1/auth/confirm-email", Handle).AllowAnonymous()
+            .RequireRateLimiting(AuthRateLimits.Redeem)
+            .WithValidatedRequest<Request, string>().WithName("Auth.ConfirmEmail");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: One-use confirmation token; expires after 24 hours.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
+    private static async Task<IResult> Handle(HttpContext http, IUsersRepository users, CancellationToken ct) =>
+        await users.ConfirmEmail(AuthTokens.Hash(http.Validated<string>()), ct)
+            ? Results.NoContent() : AuthRequests.InvalidEmailToken(http);
+
+    private sealed record Request(string? Token) : IValidatedRequest<string>
+    {
+        public ErrOr<string> Validate() => AuthRequests.Token(Token, "token");
     }
 }

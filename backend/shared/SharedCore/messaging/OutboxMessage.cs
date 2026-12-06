@@ -6,6 +6,7 @@ public sealed record OutboxMessage(
 
 public interface IOutboxRepository
 {
+    Task<IAsyncDisposable?> TryAcquire(CancellationToken ct);
     Task<IReadOnlyList<OutboxMessage>> GetPending(int limit, CancellationToken ct);
     Task MarkPublished(Guid eventId, CancellationToken ct);
     Task ScheduleRetry(Guid eventId, DateTimeOffset nextAttemptAt, CancellationToken ct);

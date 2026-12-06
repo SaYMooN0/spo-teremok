@@ -6,6 +6,7 @@
     <PackageReference Include="Dapper" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="dbup-postgresql" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="migrations/*.sql" /></ItemGroup>
 </Project>

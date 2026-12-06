@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "teremok.draftrecordings.core": {
+        "type": "Project",
+        "dependencies": {
+          "Teremok.SharedCore": "[1.0.0, )"
+        }
+      },
+      "teremok.sharedcore": {
+        "type": "Project"
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+http:
+  routers:
+    teremok:
+      entryPoints: [websecure]
+      rule: 'Host(`{{ env "TEREMOK_DOMAIN" }}`) && !PathPrefix(`/internal`) && !Path(`/health`)'
+      service: frontend
+      tls:
+        certResolver: letsencrypt
+  services:
+    frontend:
+      loadBalancer:
+        servers:
+          - url: http://frontend:3000

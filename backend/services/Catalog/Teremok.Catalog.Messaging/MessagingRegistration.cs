@@ -1,7 +1,16 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Teremok.SharedCore.messaging;
+using Teremok.SharedMessaging;
+
 namespace Teremok.Catalog.Messaging;
 
 public static class MessagingRegistration
 {
-    // TODO: internal transport adapters. ALL Kafka sends must come from a committed outbox.
-    // Consumers commit inbox + domain changes together before acknowledging the offset.
+    public static IServiceCollection AddCatalogMessaging(this IServiceCollection services, IConfiguration config,
+        Func<IServiceProvider, KafkaEvent, CancellationToken, Task> handle) {
+        services.AddOutboxDispatcher(config);
+        services.AddKafkaConsumer(config, "teremok-catalog", ["teremok.works"], handle);
+        return services;
+    }
 }

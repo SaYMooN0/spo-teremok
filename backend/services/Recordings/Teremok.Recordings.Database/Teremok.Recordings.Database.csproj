@@ -6,6 +6,7 @@
   <ItemGroup>
 
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="Teremok.UnitTests" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="migrations/*.sql" /></ItemGroup>
 </Project>

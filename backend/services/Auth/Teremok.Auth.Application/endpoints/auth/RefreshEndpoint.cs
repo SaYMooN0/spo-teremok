@@ -1,4 +1,7 @@
+using Teremok.Auth.Application.security;
+using Teremok.Auth.Core.users;
 using Teremok.SharedApi.errors;
+using Teremok.SharedApi.validation;
 using Teremok.SharedCore.errs;
 
 namespace Teremok.Auth.Application.endpoints.auth;
@@ -6,13 +9,18 @@ namespace Teremok.Auth.Application.endpoints.auth;
 public static class RefreshEndpoint
 {
     public static void MapRefresh(this IEndpointRouteBuilder endpoints) {
-        endpoints.MapMethods("/api/v1/auth/refresh", ["POST"], Handle).AllowAnonymous().WithName("Auth.Refresh");
+        endpoints.MapPost("/api/v1/auth/refresh", Handle).AllowAnonymous()
+            .RequireRateLimiting(AuthRateLimits.Refresh)
+            .WithValidatedRequest<RefreshTokenRequest, string>().WithName("Auth.Refresh");
     }
 
-    private static IResult Handle(HttpContext http) {
-        // TODO: Hash opaque refresh token, rotate atomically; handle parallel refresh safely.
-        // JSON endpoints follow Auth/RegisterEndpoint; keep business flow here, SQL in repositories.
-        return Results.Json(new { errs = new[] { new { code = "scaffold.not_implemented" } },
-            requestId = http.TraceIdentifier }, statusCode: StatusCodes.Status501NotImplemented);
+    private static async Task<IResult> Handle(HttpContext http, IUsersRepository users,
+        AuthTokens tokens, CancellationToken ct) {
+        var refresh = http.Validated<string>();
+        var successor = tokens.RefreshSuccessor(refresh);
+        var session = await users.Refresh(AuthTokens.Hash(refresh), AuthTokens.Hash(successor), http.TraceIdentifier, ct);
+        return session is null
+            ? new Err("auth.invalid_refresh_token", ErrCategory.Unauthorized).ToHttpResult(http)
+            : Results.Ok(tokens.CreateResponse(session.User, session.SessionId, session.UseSuccessor ? successor : refresh));
     }
 }
