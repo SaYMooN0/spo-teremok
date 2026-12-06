@@ -1,4 +1,5 @@
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Teremok.Auth.Core.users;
 using Teremok.SharedCore.errs;
@@ -7,7 +8,7 @@ using Teremok.SharedDatabase;
 
 namespace Teremok.Auth.Database.users;
 
-internal sealed partial class UsersRepository(NpgsqlDataSource dataSource) : IUsersRepository
+internal sealed partial class UsersRepository(NpgsqlDataSource dataSource, ILogger<UsersRepository> logger) : IUsersRepository
 {
     private const string UserColumns = """
         u.id AS Id, u.email_normalized AS Email, u.display_name AS DisplayName,
@@ -43,6 +44,8 @@ internal sealed partial class UsersRepository(NpgsqlDataSource dataSource) : IUs
         await Outbox.Add(connection, transaction, "UserCreated", user.Id.Value,
             new { userId = user.Id.Value, displayName = user.DisplayName }, correlationId, ct);
         await transaction.CommitAsync(ct);
+        logger.LogInformation("[{LogKind}] User registered {UserId}, request {RequestId}",
+            "business", user.Id.Value, correlationId);
         return ErrOrNothing.Nothing;
     }
 

@@ -1,4 +1,5 @@
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Teremok.Auth.Core.users;
 
@@ -17,18 +18,29 @@ internal sealed partial class UsersRepository
         return user;
     }
 
-    public async Task<RefreshedSession?> Refresh(string tokenHash, string successorHash, CancellationToken ct) {
+    public async Task<RefreshedSession?> Refresh(string tokenHash, string successorHash, string requestId, CancellationToken ct) {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         var identity = await connection.QuerySingleOrDefaultAsync<RefreshIdentity>(new CommandDefinition("""
             SELECT id AS SessionId, user_id AS UserId FROM refresh_sessions
-            WHERE token_hash = @TokenHash OR previous_token_hash = @TokenHash
+            WHERE (token_hash = @TokenHash OR previous_token_hash = @TokenHash)
+                AND revoked_at IS NULL AND expires_at > statement_timestamp()
             """, new { TokenHash = tokenHash }, transaction, cancellationToken: ct));
         if (identity is null) { return null; }
 
         // All writers lock the user first. Re-read the session after any concurrent rotation or revocation.
         var user = await FindLockedUser(connection, transaction, identity.UserId, ct);
-        if (user is null) { return null; }
+        if (user is null) {
+            var active = await connection.QuerySingleAsync<bool>(new CommandDefinition("""
+                SELECT EXISTS (SELECT 1 FROM refresh_sessions WHERE id = @SessionId AND user_id = @UserId
+                    AND revoked_at IS NULL AND expires_at > statement_timestamp())
+                """, identity, transaction, cancellationToken: ct));
+            if (active) {
+                logger.LogError("[{LogKind}] Active refresh session references a missing user {UserId}, request {RequestId}",
+                    "error", identity.UserId, requestId);
+            }
+            return null;
+        }
         var rotation = await connection.QuerySingleOrDefaultAsync<RefreshState>(new CommandDefinition("""
             SELECT token_hash AS CurrentHash, previous_token_hash AS PreviousHash,
                 COALESCE(previous_valid_until > statement_timestamp(), false) AS InGrace

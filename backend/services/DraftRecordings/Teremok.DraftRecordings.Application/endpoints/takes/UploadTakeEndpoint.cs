@@ -37,6 +37,7 @@ public static class UploadTakeEndpoint
         if (http.Request.ContentLength > BodyLimit) { return TooLarge().ToHttpResult(http); }
         if (fragmentId == Guid.Empty) { return new Err("validation.id", ErrCategory.Validation, "fragmentId").ToHttpResult(http); }
 
+        var logger = loggerFactory.CreateLogger(nameof(UploadTakeEndpoint));
         var owner = UserId.Create(http.User.UserId()).AsSuccess();
         var directory = Directory.CreateTempSubdirectory("teremok-take-");
         try {
@@ -63,12 +64,16 @@ public static class UploadTakeEndpoint
             var take = new Take(id, owner, fragment.WorkId, fragment.RoleId, fragmentId, upload.Name,
                 key, upload.Format, measured.AsSuccess(), new FileInfo(output).Length, DateTimeOffset.UtcNow);
             await repository.Add(take, ct);
+            logger.LogInformation(
+                "[{LogKind}] Take saved {TakeId} for fragment {FragmentId}, work {WorkId}, role {RoleId}, user {UserId}, request {RequestId}",
+                "business", take.Id, fragmentId, take.WorkId, take.RoleId, owner.Value, http.TraceIdentifier);
             return Results.Created($"/api/v1/takes/{take.Id}/audio", TakeResponse.From(take));
         }
         finally {
             try { directory.Delete(recursive: true); }
             catch (IOException ex) {
-                loggerFactory.CreateLogger(nameof(UploadTakeEndpoint)).LogWarning(ex, "Could not remove temporary audio files");
+                logger.LogWarning("[{LogKind}] Could not remove temporary audio files ({ErrorType}), request {RequestId}",
+                    "infrastructure", ex.GetType().Name, http.TraceIdentifier);
             }
         }
     }

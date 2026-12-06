@@ -57,7 +57,7 @@ public static class GetStatisticsEndpoint
         }
         catch (Exception ex) when (!ct.IsCancellationRequested &&
             ex is HttpRequestException or IOException or JsonException or OperationCanceledException) {
-            logger.LogWarning("Statistics unavailable for {Service}", name);
+            logger.LogWarning("[{LogKind}] Statistics unavailable for {Service}", "infrastructure", name);
             return null;
         }
     }

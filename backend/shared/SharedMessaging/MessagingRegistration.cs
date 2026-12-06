@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Teremok.SharedCore.messaging;
+using Teremok.SharedCore.operations;
 
 namespace Teremok.SharedMessaging;
 
@@ -34,6 +35,8 @@ internal sealed class KafkaConsumer(string brokers, string group, string[] topic
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
         await Task.Yield();
+        var fetch = new OutageState();
+        var retries = new Dictionary<TopicPartition, Offset>();
         using var consumer = new ConsumerBuilder<string, string>(new ConsumerConfig {
             BootstrapServers = brokers,
             GroupId = group,
@@ -42,38 +45,65 @@ internal sealed class KafkaConsumer(string brokers, string group, string[] topic
             EnableAutoOffsetStore = false,
             MaxPollIntervalMs = 600000,
             MaxPartitionFetchBytes = 8388608
-        }).Build();
+        }).SetLogHandler((_, _) => { })
+            .SetErrorHandler((_, error) => {
+                if (fetch.Failed()) {
+                    logger.LogWarning("[{LogKind}] Kafka consumer {Group} unavailable ({KafkaError})",
+                        "infrastructure", group, error.Code);
+                }
+            }).Build();
         consumer.Subscribe(topics);
         try {
             while (!stoppingToken.IsCancellationRequested) {
                 ConsumeResult<string, string>? received;
                 try { received = consumer.Consume(TimeSpan.FromSeconds(1)); }
                 catch (ConsumeException exception) when (!exception.Error.IsFatal) {
-                    logger.LogWarning(exception, "Kafka consumer {Group} could not fetch messages", group);
+                    if (fetch.Failed()) {
+                        logger.LogWarning("[{LogKind}] Kafka consumer {Group} could not fetch messages ({KafkaError})",
+                            "infrastructure", group, exception.Error.Code);
+                    }
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
                     continue;
                 }
                 if (received is null) { continue; }
+                if (fetch.Recovered()) {
+                    logger.LogInformation("[{LogKind}] Kafka consumer {Group} received messages again",
+                        "infrastructure", group);
+                }
+                KafkaEvent? envelope = null;
                 try {
-                    var envelope = JsonSerializer.Deserialize<KafkaEvent>(received.Message.Value, KafkaEvent.Json)
+                    envelope = JsonSerializer.Deserialize<KafkaEvent>(received.Message.Value, KafkaEvent.Json)
                         ?? throw new JsonException("Empty Kafka event");
                     if (envelope.Version != 1 || envelope.EventId == Guid.Empty) {
                         throw new JsonException("Invalid Kafka event envelope");
                     }
-                    using var log = logger.BeginScope("Kafka {EventId}, request {CorrelationId}",
-                        envelope.EventId, envelope.CorrelationId);
                     await using var scope = scopes.CreateAsyncScope();
                     await handler(scope.ServiceProvider, envelope, stoppingToken);
                     consumer.Commit(received);
+                    if (retries.Remove(received.TopicPartition, out var lastRetry) && lastRetry == received.Offset) {
+                        logger.LogInformation("[{LogKind}] Kafka consumer {Group} handled {Offset} after retry",
+                            "infrastructure", group, received.TopicPartitionOffset);
+                    }
                 }
                 catch (Exception exception) when (!stoppingToken.IsCancellationRequested) {
-                    logger.LogWarning(exception, "Kafka consumer {Group} will retry {Offset}", group, received.TopicPartitionOffset);
+                    if (!retries.TryGetValue(received.TopicPartition, out var lastRetry) || lastRetry != received.Offset) {
+                        retries[received.TopicPartition] = received.Offset;
+                        logger.LogError(
+                            "[{LogKind}] Kafka consumer {Group} will retry {Topic}/{Partition}/{Offset}, event {EventId}, request {CorrelationId}, error {ErrorType}",
+                            "error", group, received.Topic, received.Partition.Value, received.Offset.Value,
+                            envelope?.EventId, envelope?.CorrelationId, exception.GetType().Name);
+                    }
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
                     if (consumer.Assignment.Contains(received.TopicPartition)) { consumer.Seek(received.TopicPartitionOffset); }
                 }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+        catch (KafkaException exception) {
+            logger.LogCritical("[{LogKind}] Kafka consumer {Group} stopped ({KafkaError})",
+                "infrastructure", group, exception.Error.Code);
+            throw new InvalidOperationException("Kafka consumer stopped.");
+        }
         finally { consumer.Close(); }
     }
 }

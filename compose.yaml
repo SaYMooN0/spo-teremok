@@ -8,16 +8,19 @@ x-apis: &apis
   CONTENT_API_URL: http://content:8080
   DRAFTS_API_URL: http://drafts:8080
   RECORDINGS_API_URL: http://recordings:8080
+x-backend-logging: &backend-logging
+  Logging__LogLevel__Default: "${APP_LOG_LEVEL:-Information}"
+  Logging__LogLevel__Microsoft: "${FRAMEWORK_LOG_LEVEL:-Warning}"
+  Logging__LogLevel__Microsoft.Hosting.Lifetime: "${FRAMEWORK_LOG_LEVEL:-Warning}"
+  Logging__LogLevel__Npgsql: "${FRAMEWORK_LOG_LEVEL:-Warning}"
 x-backend-env: &backend-env
-  <<: [*kafka, *apis]
+  <<: [*kafka, *apis, *backend-logging]
   ASPNETCORE_URLS: http://+:8080
   ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
   Jwt__Issuer: spo-teremok
   Jwt__Audience: spo-teremok-api
   Jwt__SigningKey: "${Jwt__SigningKey:?Configure Jwt__SigningKey}"
   SERVICE_CREDENTIAL: "${SERVICE_CREDENTIAL:?Configure SERVICE_CREDENTIAL}"
-  Logging__Console__FormatterName: json
-  Logging__Console__FormatterOptions__IncludeScopes: "true"
 x-storage: &storage
   S3__Endpoint: http://minio:9000
   S3__Bucket: teremok
@@ -58,6 +61,14 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  redis:
+    image: redis:8.8.5-alpine3.23
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 64m
+    tmpfs: ["/data"]
+    networks: [fragment-cache]
 
   kafka:
     image: apache/kafka:4.2.0
@@ -184,6 +195,10 @@ services:
     environment:
       <<: *backend-env
       ConnectionStrings__Database: "Host=postgres;Database=content;Username=content;Password=${CONTENT_DB_PASSWORD}"
+      FragmentCache__Endpoint: "${FRAGMENT_CACHE_ENDPOINT-redis:6379}"
+      FragmentCache__TtlSeconds: "${FRAGMENT_CACHE_TTL_SECONDS:-3600}"
+      FragmentCache__TimeoutMilliseconds: "${FRAGMENT_CACHE_TIMEOUT_MS:-250}"
+    networks: [default, fragment-cache]
 
   drafts:
     <<: *backend
@@ -225,12 +240,10 @@ services:
         INSTALL_FFMPEG: "true"
     command: ["Teremok.Renderer.Application.dll"]
     environment:
-      <<: [*kafka, *storage]
+      <<: [*kafka, *storage, *backend-logging]
       RECORDINGS_API_URL: http://recordings:8080
       SERVICE_CREDENTIAL: "${SERVICE_CREDENTIAL:?Configure SERVICE_CREDENTIAL}"
       Renderer__Concurrency: 4
-      Logging__Console__FormatterName: json
-      Logging__Console__FormatterOptions__IncludeScopes: "true"
     depends_on:
       recordings: {condition: service_healthy}
 
@@ -303,6 +316,10 @@ services:
       interval: 15s
       timeout: 3s
       retries: 5
+
+networks:
+  fragment-cache:
+    internal: true
 
 volumes:
   postgres:

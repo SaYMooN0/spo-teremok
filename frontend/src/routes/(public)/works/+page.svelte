@@ -1,24 +1,33 @@
 <script lang="ts">
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { ArrowRight01Icon, BookOpen01Icon } from '@hugeicons/core-free-icons';
+	import { BookOpen01Icon } from '@hugeicons/core-free-icons';
 	import Icon from '#lib/components/layout/Icon.svelte';
-	import DateLabel from '#lib/components/_c_shared/DateLabel.svelte';
+	import BookCover from '#lib/components/_c_pages_shared/BookCover.svelte';
 	import Feedback from '#lib/components/_c_shared/Feedback.svelte';
 	import Pagination from '#lib/components/_c_shared/Pagination.svelte';
 	import WorkSearch from '#lib/components/_c_pages_shared/WorkSearch.svelte';
 	import type { PageProps } from './$types';
+
 	let { data }: PageProps = $props();
+	const updating = $derived(navigating.to?.route.id === '/(public)/works');
+	const catalogue = $derived(page.url.search ? encodeURIComponent(page.url.search.slice(1)) : '');
 </script>
 
 <svelte:head><title>Библиотека — Теремок</title></svelte:head>
 <div class="page-heading"><h1>Библиотека</h1></div>
-<div class="stack">
-	<section class="panel">
-		<WorkSearch search={data.search} sort={data.sort} direction={data.direction} />
-	</section>
+<div class="catalog-tab"><Icon icon={BookOpen01Icon} size={18} /> Все произведения</div>
+<div class="catalog-search">
+	<WorkSearch
+		search={data.search}
+		sort={data.sort}
+		direction={data.direction}
+		total={data.list.isSuccess ? data.list.data.total : undefined}
+	/>
+</div>
+<section class="catalog-results" aria-label="Произведения" aria-busy={updating}>
 	{#if !data.list.isSuccess}
-		<section class="panel stack">
+		<div class="panel stack">
 			<Feedback errs={data.list.errs} />
 			<div>
 				<a
@@ -29,32 +38,32 @@
 					Повторить
 				</a>
 			</div>
-		</section>
-	{:else if data.list.data.items.length === 0}
-		<section class="panel stack">
+		</div>
+	{:else if !data.list.data.items.length}
+		<div class="empty">
+			<Icon icon={BookOpen01Icon} size={34} />
 			<h2>{data.search ? 'Ничего не найдено' : 'Произведений пока нет'}</h2>
-			{#if data.search}<div>
-					<a class="button secondary" href={resolve('/(public)/works')}>Сбросить поиск</a>
-				</div>{/if}
-		</section>
+			{#if data.search}<a class="button secondary" href={resolve('/(public)/works')}>
+					Сбросить поиск
+				</a>{/if}
+		</div>
 	{:else}
-		<div class="cards">
+		<div class="book-grid">
 			{#each data.list.data.items as work (work.id)}
 				<a
-					class="panel work-card stack"
-					href={resolve('/(public)/works/[workId]', { workId: work.id })}
+					class="book-card"
+					href={catalogue
+						? resolve(`/(public)/works/[workId]?catalog=${catalogue}`, {
+								workId: work.id
+							})
+						: resolve('/(public)/works/[workId]', { workId: work.id })}
 				>
-					<span class="work-icon"><Icon icon={BookOpen01Icon} size={28} /></span>
-					<div>
-						<h2>{work.title}</h2>
-						<span class="muted">{work.author}</span>
+					<div class="cover-link">
+						<BookCover title={work.title} author={work.author} />
 					</div>
-					{#if work.description}<p class="work-description">{work.description}</p>{/if}
-					<div class="work-footer row">
-						<span class="muted"><DateLabel value={work.publishedAt} /></span><Icon
-							icon={ArrowRight01Icon}
-							size={18}
-						/>
+					<div class="book-description">
+						<h2 title={work.title}>{work.title}</h2>
+						<span title={work.author}>{work.author}</span>
 					</div>
 				</a>
 			{/each}
@@ -65,39 +74,113 @@
 			offset={data.offset}
 			url={page.url}
 		/>{/if}
-</div>
+</section>
 
 <style>
-	.work-card {
-		align-content: start;
-		grid-template-rows: auto auto 1fr auto;
+	.catalog-tab {
+		display: flex;
+		align-items: center;
+		gap: 0.625rem;
+		width: fit-content;
+		min-height: 3.125rem;
+		margin-bottom: 0;
+		border-bottom: 2px solid var(--green);
+		color: var(--green-hover);
+		font-size: 0.875rem;
+		font-weight: 600;
 	}
 
-	.work-card:hover {
-		border-color: var(--green);
+	.catalog-search {
+		padding-top: 1.75rem;
+		border-top: 1px solid #dfe5e1;
 	}
 
-	.work-icon {
+	.catalog-results {
 		display: grid;
-		place-items: center;
-		width: 50px;
-		height: 50px;
-		border-radius: 12px;
-		background: var(--pale);
-		color: var(--green);
+		gap: 1.75rem;
+		margin-top: 1.25rem;
 	}
 
-	.work-description {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		margin: 0;
+	.book-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
+		gap: 2rem 1.75rem;
+	}
+
+	.book-card {
+		min-width: 0;
+		border-radius: 0.5rem;
+	}
+
+	.cover-link {
+		transition: transform 150ms;
+	}
+
+	.book-card:hover .cover-link {
+		transform: translateY(-3px);
+	}
+
+	.book-description {
+		padding: 0.875rem 0 0;
+	}
+
+	.book-description h2,
+	.book-description span {
+		display: block;
 		overflow: hidden;
+		line-height: 1.5;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
-	.work-footer {
-		justify-content: space-between;
+	.book-description h2 {
+		font-size: 0.9375rem;
+		font-weight: 600;
+		letter-spacing: 0;
+	}
+
+	.book-card:hover h2 {
 		color: var(--green);
+	}
+
+	.book-description span {
+		margin-top: 0.25rem;
+		color: var(--muted);
+		font-size: 0.875rem;
+	}
+
+	.empty {
+		display: grid;
+		justify-items: center;
+		gap: 1rem;
+		padding: 3.25rem 1.25rem;
+		border: 1px dashed #d6e0d8;
+		border-radius: 0.875rem;
+		background: #fafcfb;
+		color: var(--muted);
+		text-align: center;
+	}
+
+	.empty h2 {
+		color: #33483a;
+	}
+
+	@media (width <= 1200px) {
+		.book-grid {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+	}
+
+	@media (width <= 970px) {
+		.book-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+
+	@media (width <= 530px) {
+		.book-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 1.5rem 1rem;
+		}
 	}
 </style>

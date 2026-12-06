@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Teremok.Recordings.Core;
 using Teremok.SharedDatabase;
@@ -32,8 +33,9 @@ internal sealed partial class RecordingsRepository
             """;
         var expired = await connection.QueryAsync<LeaseRow>(new CommandDefinition(expiredSql, transaction: transaction,
             cancellationToken: ct));
+        const string expiredCode = "recordings.lease_expired";
         foreach (var job in expired) {
-            await RecordFailure(connection, transaction, job, transient: true, "recordings.lease_expired", ct);
+            await RecordFailure(connection, transaction, job, job.Attempt < MaxAttempts, expiredCode, ct);
         }
 
         var leaseToken = Guid.NewGuid();
@@ -53,6 +55,13 @@ internal sealed partial class RecordingsRepository
             new { MaxRunning, LeaseToken = leaseToken, LeaseSeconds }, transaction, cancellationToken: ct));
         var result = claimed is null ? null : new RenderClaim(claimed.Id, leaseToken, claimed.Format, Parts(claimed));
         await transaction.CommitAsync(ct);
+        foreach (var job in expired) {
+            LogFailure(job, job.Attempt < MaxAttempts, expiredCode);
+        }
+        if (claimed is not null) {
+            logger.LogInformation("[{LogKind}] Render started {RenderId}, attempt {Attempt}, request {CorrelationId}",
+                "business", claimed.Id, claimed.Attempt, claimed.CorrelationId);
+        }
         return result;
     }
 
@@ -110,6 +119,9 @@ internal sealed partial class RecordingsRepository
         }, transaction, cancellationToken: ct));
         await Outbox.Add(connection, transaction, "RenderCompleted", id, new { RenderId = id }, job.CorrelationId, ct);
         await transaction.CommitAsync(ct);
+        logger.LogInformation(
+            "[{LogKind}] Render succeeded {RenderId}, attempt {Attempt}, {OutputCount} outputs, request {CorrelationId}",
+            "business", id, job.Attempt, ordered.Length, job.CorrelationId);
         return LeaseResult.Applied;
     }
 
@@ -126,9 +138,23 @@ internal sealed partial class RecordingsRepository
         if (!job.Active || job.LeaseToken != leaseToken) {
             return LeaseResult.Lost;
         }
-        await RecordFailure(connection, transaction, job, transient, errorCode, ct);
+        var retry = transient && job.Attempt < MaxAttempts;
+        await RecordFailure(connection, transaction, job, retry, errorCode, ct);
         await transaction.CommitAsync(ct);
+        LogFailure(job, retry, errorCode);
         return LeaseResult.Applied;
+    }
+
+    private void LogFailure(LeaseRow job, bool retry, string errorCode) {
+        if (retry) {
+            logger.LogWarning(
+                "[{LogKind}] Render scheduled for retry {RenderId}, attempt {Attempt}, error {ErrorCode}, request {CorrelationId}",
+                "business", job.Id, job.Attempt, errorCode, job.CorrelationId);
+        }
+        else {
+            logger.LogError("[{LogKind}] Render failed {RenderId}, attempt {Attempt}, error {ErrorCode}, request {CorrelationId}",
+                "business", job.Id, job.Attempt, errorCode, job.CorrelationId);
+        }
     }
 
     private static Task<LeaseRow?> LockJob(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid id,
@@ -142,8 +168,7 @@ internal sealed partial class RecordingsRepository
     }
 
     private static async Task RecordFailure(NpgsqlConnection connection, NpgsqlTransaction transaction, LeaseRow job,
-        bool transient, string errorCode, CancellationToken ct) {
-        var retry = transient && job.Attempt < MaxAttempts;
+        bool retry, string errorCode, CancellationToken ct) {
         const string sql = """
             UPDATE render_jobs SET status = @Status,
                 next_attempt_at = clock_timestamp() + make_interval(secs => @DelaySeconds),

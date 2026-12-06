@@ -45,23 +45,21 @@ public static class PublishRoleEndpoint
         if (result.IsErr(out var contentError)) { return contentError.ToHttpResult(http); }
         var role = result.AsSuccess();
         var selected = await repository.FindSelected(owner, role.WorkId, roleId, input.TakeIds, ct);
-        if (selected.Count != input.TakeIds.Length || selected.Count != role.FragmentIds.Length ||
-            !selected.Select(item => item.FragmentId).ToHashSet().SetEquals(role.FragmentIds)) {
+        var orderedTakes = PublicationSelection.OrderByFragment(role, selected, input.TakeIds.Length);
+        if (orderedTakes is null) {
             return await ResolveChangedSelection(repository, owner, key, requestHash, http, ct);
         }
 
         var publicationId = Guid.NewGuid();
-        var byFragment = selected.ToDictionary(take => take.FragmentId);
-        var items = role.FragmentIds.Select(fragmentId => {
-            var take = byFragment[fragmentId];
-            var snapshotKey = $"publications/{publicationId}/{fragmentId}.{take.Format.Value}";
-            return new PublicationItem(fragmentId, take.Id, snapshotKey, take.DurationMs, take.Format.Value);
+        var items = orderedTakes.Select(take => {
+            var snapshotKey = $"publications/{publicationId}/{take.FragmentId}.{take.Format.Value}";
+            return new PublicationItem(take.FragmentId, take.Id, snapshotKey, take.DurationMs, take.Format.Value);
         }).ToArray();
 
         await repository.TrackObjects(items.Select(item => item.ObjectKey).ToArray(), ct);
         try {
-            foreach (var item in items) {
-                await storage.Copy(byFragment[item.FragmentId].ObjectKey, item.ObjectKey, ct);
+            foreach (var (take, item) in orderedTakes.Zip(items)) {
+                await storage.Copy(take.ObjectKey, item.ObjectKey, ct);
             }
         }
         catch (AmazonS3Exception ex) when (ex.ErrorCode == "NoSuchKey") {

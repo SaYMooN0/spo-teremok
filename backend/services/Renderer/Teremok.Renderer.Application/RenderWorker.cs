@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Teremok.SharedCore.operations;
 using Teremok.Renderer.Core;
 
 namespace Teremok.Renderer.Application;
@@ -6,22 +7,36 @@ namespace Teremok.Renderer.Application;
 internal sealed class RenderWorker(RecordingsClient recordings, IAudioRenderer renderer, RenderWakeup wakeup,
     ILogger<RenderWorker> logger) : BackgroundService
 {
+    private readonly OutageState _claims = new();
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(Enumerable.Range(1, RenderWakeup.WorkerCount).Select(index => Work(index, stoppingToken)));
 
     private async Task Work(int index, CancellationToken stoppingToken) {
         try {
             while (!stoppingToken.IsCancellationRequested) {
+                ClaimedRender? job = null;
                 try {
-                    var job = await recordings.Claim(stoppingToken);
-                    if (job is not null) {
-                        using var scope = logger.BeginScope("Render {RenderId}, worker {Worker}", job.Id, index);
-                        await Process(job, stoppingToken);
-                        continue;
+                    job = await recordings.Claim(stoppingToken);
+                    if (_claims.Recovered()) {
+                        logger.LogInformation("[{LogKind}] Renderer can reach the render queue again", "infrastructure");
                     }
                 }
                 catch (Exception error) when (!stoppingToken.IsCancellationRequested) {
-                    logger.LogWarning(error, "Renderer worker {Worker} could not process a job", index);
+                    if (_claims.Failed()) {
+                        logger.LogWarning("[{LogKind}] Renderer worker {Worker} could not access the render queue ({ErrorType})",
+                            "infrastructure", index, error.GetType().Name);
+                    }
+                }
+                if (job is not null) {
+                    logger.LogInformation("[{LogKind}] Renderer worker {Worker} processing {RenderId}",
+                        "infrastructure", index, job.Id);
+                    try { await Process(job, stoppingToken); }
+                    catch (Exception error) when (!stoppingToken.IsCancellationRequested) {
+                        logger.LogError("[{LogKind}] Renderer stopped processing {RenderId} ({ErrorType})",
+                            "infrastructure", job.Id, error.GetType().Name);
+                    }
+                    continue;
                 }
                 await wakeup.Wait(stoppingToken);
             }
@@ -39,7 +54,6 @@ internal sealed class RenderWorker(RecordingsClient recordings, IAudioRenderer r
                 outputs = await renderer.Render(job, jobLifetime.Token);
             }
             catch (Exception error) when (!jobLifetime.IsCancellationRequested) {
-                logger.LogWarning(error, "Audio processing failed for {RenderId}", job.Id);
                 var failure = error as RenderException;
                 await Report(job, ct => recordings.Fail(job, failure?.Code ?? "recordings.render_unavailable",
                     failure?.Transient ?? true, ct), jobLifetime.Token);
@@ -62,14 +76,17 @@ internal sealed class RenderWorker(RecordingsClient recordings, IAudioRenderer r
             while (await timer.WaitForNextTickAsync(ct)) {
                 try {
                     if (!await recordings.Heartbeat(job, ct)) {
+                        logger.LogWarning("[{LogKind}] Render lease no longer active for {RenderId}",
+                            "infrastructure", job.Id);
                         await jobLifetime.CancelAsync();
                         return;
                     }
                     renewedAt = Stopwatch.GetTimestamp();
                 }
                 catch (Exception error) when (!ct.IsCancellationRequested) {
-                    logger.LogWarning(error, "Could not renew render lease for {RenderId}", job.Id);
                     if (Stopwatch.GetElapsedTime(renewedAt) >= TimeSpan.FromSeconds(36)) {
+                        logger.LogError("[{LogKind}] Render stopped after lease renewal failed for {RenderId} ({ErrorType})",
+                            "infrastructure", job.Id, error.GetType().Name);
                         await jobLifetime.CancelAsync();
                         return;
                     }
@@ -83,13 +100,17 @@ internal sealed class RenderWorker(RecordingsClient recordings, IAudioRenderer r
         for (var attempt = 1; attempt <= 3; attempt++) {
             try {
                 if (!await report(ct)) {
-                    logger.LogInformation("Recordings no longer owns the submitted lease for {RenderId}", job.Id);
+                    logger.LogWarning("[{LogKind}] Render outcome was rejected for inactive lease on {RenderId}",
+                        "infrastructure", job.Id);
                 }
                 return;
             }
             catch (Exception error) when (!ct.IsCancellationRequested) {
-                logger.LogWarning(error, "Could not report render {RenderId} on attempt {Attempt}", job.Id, attempt);
-                if (attempt < 3) {
+                if (attempt == 3) {
+                    logger.LogError("[{LogKind}] Could not report render outcome for {RenderId} after {Attempt} attempts ({ErrorType})",
+                        "infrastructure", job.Id, attempt, error.GetType().Name);
+                }
+                else {
                     await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
                 }
             }

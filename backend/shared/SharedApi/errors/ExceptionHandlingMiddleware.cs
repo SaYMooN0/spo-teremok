@@ -1,5 +1,7 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Logging;
 using Teremok.SharedCore.errs;
 
@@ -17,7 +19,6 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
             http.Response.Headers["X-Request-ID"] = http.TraceIdentifier;
             return Task.CompletedTask;
         });
-        using var scope = logger.BeginScope("Request {RequestId}", http.TraceIdentifier);
         try { await next(http); }
         catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested) { }
         catch (BadHttpRequestException exception) when (!http.Response.HasStarted) {
@@ -25,8 +26,15 @@ public sealed class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Ex
             await TeremokErrors.Write(http, exception.StatusCode);
         }
         catch (Exception exception) {
-            logger.LogError(exception, "Unhandled request {RequestId}", http.TraceIdentifier);
-            if (http.Response.HasStarted) { throw; }
+            var endpoint = http.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName;
+            var databaseError = exception.GetBaseException() as DbException;
+            logger.LogError(
+                "[{LogKind}] Request failed at {Endpoint}, request {RequestId}, error {ErrorType}, SQL state {SqlState}",
+                "error", endpoint, http.TraceIdentifier, exception.GetType().Name, databaseError?.SqlState);
+            if (http.Response.HasStarted) {
+                http.Abort();
+                return;
+            }
             http.Response.Clear();
             await new Err("server.unexpected", ErrCategory.Unexpected).ToHttpResult(http).ExecuteAsync(http);
         }

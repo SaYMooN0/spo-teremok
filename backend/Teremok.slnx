@@ -32,4 +32,5 @@
   <Project Path="services/Renderer/Teremok.Renderer.Rendering/Teremok.Renderer.Rendering.csproj" />
   <Project Path="services/Renderer/Teremok.Renderer.Application/Teremok.Renderer.Application.csproj" />
   <Project Path="tools/TextWorkDeployer/TextWorkDeployer.csproj" />
+  <Project Path="tests/Teremok.UnitTests/Teremok.UnitTests.csproj" />
 </Solution>

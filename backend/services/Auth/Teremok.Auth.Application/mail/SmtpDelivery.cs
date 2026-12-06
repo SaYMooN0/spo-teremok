@@ -2,28 +2,36 @@ using System.Net;
 using System.Net.Mail;
 using Teremok.Auth.Application.security;
 using Teremok.Auth.Core.users;
+using Teremok.SharedCore.operations;
 
 namespace Teremok.Auth.Application.mail;
 
 internal sealed class SmtpDelivery(SmtpSettings settings, AuthTokens tokens, IEmailDeliveryRepository repository,
     ILogger<SmtpDelivery> logger) : BackgroundService
 {
+    private readonly OutageState _smtp = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
+        var queue = new OutageState();
         while (!stoppingToken.IsCancellationRequested) {
             try {
                 var delivery = await repository.Claim(stoppingToken);
+                if (delivery is not null) { await Deliver(delivery, stoppingToken); }
+                if (queue.Recovered()) {
+                    logger.LogInformation("[{LogKind}] Email delivery queue recovered", "infrastructure");
+                }
                 if (delivery is null) {
                     await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
-                    continue;
                 }
-
-                await Deliver(delivery, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) {
                 break;
             }
             catch (Exception exception) {
-                logger.LogWarning("Auth email queue operation failed ({ErrorType})", exception.GetType().Name);
+                if (queue.Failed()) {
+                    logger.LogWarning("[{LogKind}] Email delivery queue operation failed ({ErrorType})",
+                        "infrastructure", exception.GetType().Name);
+                }
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
             }
         }
@@ -50,10 +58,15 @@ internal sealed class SmtpDelivery(SmtpSettings settings, AuthTokens tokens, IEm
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested) {
             var delay = TimeSpan.FromSeconds(Math.Min(1800, 15 * Math.Pow(2, Math.Min(delivery.Attempts, 7))));
-            logger.LogWarning("Auth email {TokenId} attempt {Attempt} failed ({ErrorType})", delivery.TokenId,
-                delivery.Attempts, exception.GetType().Name);
+            if (_smtp.Failed()) {
+                logger.LogWarning("[{LogKind}] SMTP delivery failed on attempt {Attempt} ({ErrorType})",
+                    "infrastructure", delivery.Attempts, exception.GetType().Name);
+            }
             await repository.ScheduleRetry(delivery, delay, stoppingToken);
             return;
+        }
+        if (_smtp.Recovered()) {
+            logger.LogInformation("[{LogKind}] SMTP delivery recovered", "infrastructure");
         }
         await repository.MarkSent(delivery, stoppingToken);
     }

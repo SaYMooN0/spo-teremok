@@ -3,10 +3,12 @@ using Teremok.Catalog.Application.event_handlers;
 using Teremok.Catalog.Database;
 using Teremok.Catalog.Messaging;
 using Teremok.SharedApi.auth;
+using Teremok.SharedApi.logging;
 using Teremok.SharedApi.errors;
 using Teremok.SharedDatabase;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddServiceConsole();
 builder.Services.AddOpenApi();
 builder.Services.AddTeremokAuthentication(builder.Configuration);
 builder.Services.AddCatalogDatabase(builder.Configuration);
@@ -22,5 +24,9 @@ app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.MapOpenApi(); }
 app.MapGet("/health", () => Results.Ok()).AllowAnonymous();
 app.MapServiceEndpoints();
-await PostgresMigrations.Start(app.Services, typeof(DatabaseRegistration).Assembly);
+if (!await PostgresMigrations.Start(app.Services, typeof(DatabaseRegistration).Assembly)) {
+    Environment.ExitCode = 1;
+    return;
+}
+app.LogWhenReady();
 app.Run();

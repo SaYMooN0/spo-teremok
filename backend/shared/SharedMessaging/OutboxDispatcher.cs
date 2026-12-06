@@ -3,28 +3,38 @@ using Confluent.Kafka;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Teremok.SharedCore.messaging;
+using Teremok.SharedCore.operations;
 
 namespace Teremok.SharedMessaging;
 
 internal sealed class OutboxDispatcher(string brokers, IOutboxRepository repository,
     ILogger<OutboxDispatcher> logger) : BackgroundService
 {
+    private readonly OutageState _kafka = new();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
+        var dispatch = new OutageState();
         using var producer = new ProducerBuilder<string, string>(new ProducerConfig {
             BootstrapServers = brokers,
             EnableIdempotence = true,
             Acks = Acks.All,
             MessageTimeoutMs = 10000,
             MessageMaxBytes = 8388608
-        }).Build();
+        }).SetLogHandler((_, _) => { }).Build();
         while (!stoppingToken.IsCancellationRequested) {
             try {
                 await using var lease = await repository.TryAcquire(stoppingToken);
                 if (lease is not null) { await Dispatch(producer, stoppingToken); }
+                if (dispatch.Recovered()) {
+                    logger.LogInformation("[{LogKind}] Outbox dispatch recovered", "infrastructure");
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception exception) {
-                logger.LogError(exception, "Outbox dispatch loop failed");
+                if (dispatch.Failed()) {
+                    logger.LogError("[{LogKind}] Outbox dispatch failed ({ErrorType})",
+                        "error", exception.GetType().Name);
+                }
             }
             await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
         }
@@ -42,10 +52,16 @@ internal sealed class OutboxDispatcher(string brokers, IOutboxRepository reposit
                 }, ct);
             }
             catch (ProduceException<string, string> exception) {
-                logger.LogWarning(exception, "Kafka rejected event {EventId} ({EventType}), request {CorrelationId}",
-                    row.EventId, row.Type, row.CorrelationId);
+                if (_kafka.Failed()) {
+                    logger.LogWarning(
+                        "[{LogKind}] Kafka publish unavailable, event {EventId} ({EventType}), request {CorrelationId}, error {KafkaError}",
+                        "infrastructure", row.EventId, row.Type, row.CorrelationId, exception.Error.Code);
+                }
                 await repository.ScheduleRetry(row.EventId, DateTimeOffset.UtcNow.AddSeconds(2), ct);
                 continue;
+            }
+            if (_kafka.Recovered()) {
+                logger.LogInformation("[{LogKind}] Kafka publishing recovered", "infrastructure");
             }
             await repository.MarkPublished(row.EventId, ct);
         }

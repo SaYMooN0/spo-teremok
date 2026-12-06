@@ -18,7 +18,7 @@ public static class RefreshEndpoint
         AuthTokens tokens, CancellationToken ct) {
         var refresh = http.Validated<string>();
         var successor = tokens.RefreshSuccessor(refresh);
-        var session = await users.Refresh(AuthTokens.Hash(refresh), AuthTokens.Hash(successor), ct);
+        var session = await users.Refresh(AuthTokens.Hash(refresh), AuthTokens.Hash(successor), http.TraceIdentifier, ct);
         return session is null
             ? new Err("auth.invalid_refresh_token", ErrCategory.Unauthorized).ToHttpResult(http)
             : Results.Ok(tokens.CreateResponse(session.User, session.SessionId, session.UseSuccessor ? successor : refresh));

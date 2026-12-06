@@ -10,7 +10,7 @@ public interface IUsersRepository
     Task<ErrOrNothing> Register(User user, EmailToken token, string correlationId, CancellationToken ct);
     Task Bootstrap(User user, CancellationToken ct);
     Task<User?> StartSession(User verified, NewSession session, CancellationToken ct);
-    Task<RefreshedSession?> Refresh(string tokenHash, string successorHash, CancellationToken ct);
+    Task<RefreshedSession?> Refresh(string tokenHash, string successorHash, string requestId, CancellationToken ct);
     Task Logout(SessionIdentity identity, string tokenHash, CancellationToken ct);
     Task<User?> UpdateDisplayName(SessionIdentity identity, string displayName, string correlationId, CancellationToken ct);
     Task<User?> ChangePassword(SessionIdentity identity, string passwordHash, NewSession replacement, CancellationToken ct);

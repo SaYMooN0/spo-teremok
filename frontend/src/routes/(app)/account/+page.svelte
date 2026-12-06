@@ -2,6 +2,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { toast } from 'svelte-sonner';
+	import PasswordInput from '#lib/components/_c_shared/PasswordInput.svelte';
 	import Feedback from '#lib/components/_c_shared/Feedback.svelte';
 	import { apiRequest, jsonRequest } from '#lib/ts/backend-communication/api-client.ts';
 	import type { Err } from '#lib/ts/errors/err.ts';
@@ -75,33 +76,33 @@
 		if (result?.isSuccess)
 			toast.success('Если требуется подтверждение, мы отправим новое письмо');
 	}
-
-	async function logout() {
-		const result = await send('logout', 'logout', 'POST');
-		if (result?.isSuccess || result?.errs.some((err) => err.code === 'auth.required')) {
-			await goto(resolve('/(public)/works'), { invalidateAll: true });
-		}
-	}
 </script>
 
 <svelte:head><title>Аккаунт — Теремок</title></svelte:head>
 <div class="page-heading">
 	<h1>Аккаунт</h1>
-	<button class="button secondary" type="button" disabled={!!busy} onclick={logout}>Выйти</button>
 </div>
-<Feedback errs={areaErrors('logout')} />
 {#if data.user}
 	<div class="stack narrow">
 		{#if data.user.mustChangePassword}
 			<div class="notice">Задайте новый пароль, чтобы продолжить работу.</div>
 		{:else}
 			<section class="panel stack">
-				<h2>Профиль</h2>
-				<div>
-					{data.user.email}
+				<div class="profile-header">
+					<span class="profile-avatar" aria-hidden="true">
+						{Array.from(data.user.displayName.trim())[0]?.toLocaleUpperCase('ru') ??
+							'Т'}
+					</span>
+					<div class="profile-identity">
+						<h2>{data.user.displayName}</h2>
+						<p class="muted">{data.user.email}</p>
+					</div>
+				</div>
+				<div class="row profile-status">
 					<span class="badge" class:positive={data.user.emailConfirmed}>
 						{data.user.emailConfirmed ? 'Почта подтверждена' : 'Почта не подтверждена'}
 					</span>
+					{#if data.user.isAdmin}<span class="badge">Администратор</span>{/if}
 				</div>
 				{#if !data.user.emailConfirmed}
 					<p>
@@ -146,32 +147,29 @@
 		<form class="panel stack" method="post" onsubmit={change}>
 			<h2>Смена пароля</h2>
 			<div class="field">
-				<label for="current-password">Текущий пароль</label><input
+				<label for="current-password">Текущий пароль</label><PasswordInput
 					id="current-password"
-					type="password"
 					autocomplete="current-password"
 					required
 					bind:value={currentPassword}
 				/><Feedback errs={areaErrors('password')} field="currentPassword" />
 			</div>
 			<div class="field">
-				<label for="new-password">Новый пароль</label><input
+				<label for="new-password">Новый пароль</label><PasswordInput
 					id="new-password"
-					type="password"
 					autocomplete="new-password"
 					required
-					minlength="12"
-					maxlength="128"
+					minlength={12}
+					maxlength={128}
 					bind:value={newPassword}
 				/><Feedback errs={areaErrors('password')} field="newPassword" />
 			</div>
 			<div class="field">
-				<label for="repeat-password">Повторите новый пароль</label><input
+				<label for="repeat-password">Повторите новый пароль</label><PasswordInput
 					id="repeat-password"
-					type="password"
 					autocomplete="new-password"
 					required
-					maxlength="128"
+					maxlength={128}
 					bind:value={repeat}
 				/><Feedback errs={areaErrors('password')} field="repeat" />
 			</div>
@@ -188,3 +186,38 @@
 		</form>
 	</div>
 {/if}
+
+<style>
+	.profile-header {
+		display: flex;
+		align-items: center;
+		gap: 1.125rem;
+	}
+
+	.profile-avatar {
+		display: grid;
+		flex-shrink: 0;
+		place-items: center;
+		width: 3.875rem;
+		height: 3.875rem;
+		border-radius: 50%;
+		background: #e3ede5;
+		color: #356a44;
+		font-size: 1.5rem;
+		font-weight: 600;
+	}
+
+	.profile-identity {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.profile-identity p {
+		margin-top: 0.25rem;
+	}
+
+	.profile-status {
+		padding-bottom: 1.125rem;
+		border-bottom: 1px solid var(--line);
+	}
+</style>

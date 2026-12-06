@@ -61,11 +61,9 @@
 </script>
 
 <div class="stack">
-	<div>
-		<a class="button secondary" href={resolve('/(public)/works/[workId]', { workId })}>
-			<Icon icon={ArrowLeft01Icon} size={18} /> К произведению
-		</a>
-	</div>
+	<a class="back" href={resolve('/(public)/works/[workId]', { workId })}>
+		<Icon icon={ArrowLeft01Icon} size={17} /> К произведению
+	</a>
 	<div class="page-heading">
 		<div>
 			<h1>Собрать озвучку</h1>
@@ -73,35 +71,63 @@
 		</div>
 	</div>
 	<form
-		class="panel stack"
+		class="render-layout"
 		onsubmit={(event) => {
 			event.preventDefault();
 			void state.create();
 		}}
 	>
-		<h2>Озвучки ролей</h2>
-		<p class="muted">Выберите одну опубликованную озвучку для каждой роли.</p>
-		{#each content.roles as role (role.id)}
-			{@const available = state.options[role.id]}
-			<section class="stack role">
-				{#if available?.isSuccess && available.data.items.length}
-					<div class="field">
-						<label for={'role-' + role.id}>{role.name}</label>
-						<select
-							id={'role-' + role.id}
-							bind:value={state.selection[role.id]}
-							required
-							disabled={state.waiting || state.busy}
-						>
-							<option value="">Выбрать озвучку</option>
-							{#each available.data.items as item (item.id)}
-								<option value={item.id}>
-									{item.displayName} · {date.format(new Date(item.createdAt))}
-								</option>
-							{/each}
-						</select>
-					</div>
-					{#if available.data.items.length < available.data.total}
+		<section class="panel stack" aria-labelledby="voices-heading">
+			<h2 id="voices-heading">Озвучки ролей</h2>
+			<p class="muted">Выберите одну опубликованную озвучку для каждой роли.</p>
+			{#each content.roles as role (role.id)}
+				{@const available = state.options[role.id]}
+				<section class="stack role">
+					{#if available?.isSuccess && available.data.items.length}
+						<div class="role-field">
+							<label for={'role-' + role.id}>{role.name}</label>
+							<select
+								id={'role-' + role.id}
+								bind:value={state.selection[role.id]}
+								required
+								disabled={state.waiting || state.busy}
+							>
+								<option value="">Выбрать озвучку</option>
+								{#each available.data.items as item (item.id)}
+									<option value={item.id}>
+										{item.displayName} · {date.format(new Date(item.createdAt))}
+									</option>
+								{/each}
+							</select>
+						</div>
+						{#if available.data.items.length < available.data.total}
+							<div>
+								<button
+									class="button secondary"
+									type="button"
+									disabled={state.loadingRole[role.id]}
+									onclick={() => state.loadOptions(role.id)}
+								>
+									{state.loadingRole[role.id] ? 'Загружаем…' : 'Ещё озвучки'}
+								</button>
+							</div>
+						{/if}
+					{:else}
+						<h3>{role.name}</h3>
+						{#if available?.isSuccess}
+							<div class="notice row">
+								<Icon icon={AlertCircleIcon} size={18} /> Для роли ещё нет озвучки.
+								<a
+									class="link"
+									href={resolve('/(app)/studio/[workId]/[roleId]', {
+										workId,
+										roleId: role.id
+									})}
+								>
+									Записать роль
+								</a>
+							</div>
+						{:else if available}<Feedback errs={available.errs} />{/if}
 						<div>
 							<button
 								class="button secondary"
@@ -109,41 +135,18 @@
 								disabled={state.loadingRole[role.id]}
 								onclick={() => state.loadOptions(role.id)}
 							>
-								{state.loadingRole[role.id] ? 'Загружаем…' : 'Ещё озвучки'}
+								{state.loadingRole[role.id] ? 'Загружаем…' : 'Проверить ещё раз'}
 							</button>
 						</div>
 					{/if}
-				{:else}
-					<h3>{role.name}</h3>
-					{#if available?.isSuccess}
-						<div class="notice row">
-							<Icon icon={AlertCircleIcon} size={18} /> Для роли ещё нет озвучки.
-							<a
-								class="link"
-								href={resolve('/(app)/studio/[workId]/[roleId]', {
-									workId,
-									roleId: role.id
-								})}
-							>
-								Записать роль
-							</a>
-						</div>
-					{:else if available}<Feedback errs={available.errs} />{/if}
-					<div>
-						<button
-							class="button secondary"
-							type="button"
-							disabled={state.loadingRole[role.id]}
-							onclick={() => state.loadOptions(role.id)}
-						>
-							{state.loadingRole[role.id] ? 'Загружаем…' : 'Проверить ещё раз'}
-						</button>
-					</div>
-				{/if}
-				<Feedback errs={state.optionErrors[role.id]} />
-			</section>
-		{/each}
-		<div class="row">
+					<Feedback errs={state.optionErrors[role.id]} />
+				</section>
+			{:else}
+				<p class="muted">У произведения пока нет ролей.</p>
+			{/each}
+		</section>
+		<section class="panel stack render-options" aria-labelledby="options-heading">
+			<h2 id="options-heading">Параметры сборки</h2>
 			<div class="field">
 				<label for="render-format">Формат</label>
 				<select
@@ -156,24 +159,30 @@
 						</option>{/each}
 				</select>
 			</div>
-			<div class="field">
-				<label for="render-split">Файлы</label>
-				<select
-					id="render-split"
-					bind:value={state.split}
-					disabled={state.waiting || state.busy}
-				>
-					<option value={false}>Один файл</option>
-					<option value={true}>По сегментам</option>
-				</select>
-			</div>
-		</div>
-		<Feedback errs={state.errors} />
-		<div>
+			<fieldset class="field modes" disabled={state.waiting || state.busy}>
+				<legend>Файлы</legend>
+				<label class="mode" class:selected={!state.split}>
+					<input
+						type="radio"
+						name="render-split"
+						value={false}
+						bind:group={state.split}
+					/> Один файл
+				</label>
+				<label class="mode" class:selected={state.split}>
+					<input type="radio" name="render-split" value={true} bind:group={state.split} /> По
+					сегментам
+				</label>
+			</fieldset>
+			<Feedback errs={state.errors} />
 			<button class="button" disabled={!state.ready || state.waiting || state.busy}>
-				{state.busy ? 'Отправляем…' : 'Начать сборку'}
+				{state.busy
+					? 'Отправляем…'
+					: state.waiting
+						? 'Сборка выполняется…'
+						: 'Начать сборку'}
 			</button>
-		</div>
+		</section>
 	</form>
 	{#if state.tracking}
 		<section class="panel stack" aria-live="polite">
@@ -187,8 +196,80 @@
 </div>
 
 <style>
+	.page-heading {
+		margin-bottom: 0;
+	}
+
+	.render-layout {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(16rem, 23rem);
+		align-items: start;
+		gap: 1.75rem;
+	}
+
 	.role {
-		padding-bottom: 12px;
-		border-bottom: 1px solid var(--line);
+		padding-top: 1rem;
+		border-top: 1px solid var(--line);
+	}
+
+	.role-field {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 19rem);
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.role-field label {
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.role-field select {
+		width: 100%;
+	}
+
+	.modes {
+		min-inline-size: 0;
+		padding: 0;
+		margin: 0;
+		border: 0;
+	}
+
+	.modes legend {
+		padding: 0;
+		margin-bottom: 0.5rem;
+		font-size: 0.9375rem;
+		font-weight: 600;
+	}
+
+	.mode {
+		display: flex;
+		align-items: center;
+		gap: 0.625rem;
+		padding: 0.875rem;
+		border: 1px solid var(--line);
+		border-radius: 0.625rem;
+	}
+
+	.mode.selected {
+		border-color: #acc5b2;
+		background: #f5faf5;
+	}
+
+	@media (width <= 1100px) {
+		.render-layout {
+			grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem);
+			gap: 1.125rem;
+		}
+
+		.role-field {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	@media (width <= 875px) {
+		.render-layout {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 </style>

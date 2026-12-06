@@ -28,7 +28,8 @@ internal sealed class ContentClient(IHttpClientFactory clients, ILogger<ContentC
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException ||
             (ex is OperationCanceledException && !ct.IsCancellationRequested)) {
-            logger.LogWarning(ex, "Content service lookup failed");
+            logger.LogWarning("[{LogKind}] Content service lookup failed ({ErrorType})",
+                "infrastructure", ex.GetType().Name);
             return new Err("content.unavailable", ErrCategory.Unexpected);
         }
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ArrowLeft01Icon } from '@hugeicons/core-free-icons';
 	import {
 		Add01Icon,
 		ArrowDown01Icon,
@@ -132,11 +133,11 @@
 	}
 </script>
 
+<a class="back" href={resolve('/(admin)/admin/works')}>
+	<Icon icon={ArrowLeft01Icon} size={17} /> К произведениям
+</a>
 <div class="page-heading">
-	<div class="stack">
-		<a class="link" href={resolve('/(admin)/admin/works')}>К произведениям</a>
-		<h1>{work?.title ?? 'Новое произведение'}</h1>
-	</div>
+	<h1>{work?.title ?? 'Новое произведение'}</h1>
 	{#if work}
 		<span class="badge" class:positive={readonly && !pending}>
 			{pending ? 'Готовится к показу' : readonly ? 'Опубликовано' : 'Черновик'}
@@ -144,37 +145,51 @@
 	{/if}
 </div>
 {#if pending}
-	<p class="notice" role="status">Текст готовится к показу в библиотеке.</p>
+	<p class="notice publication-note" role="status">Текст готовится к показу в библиотеке.</p>
 {:else if readonly && work}
-	<p>
+	<p class="publication-note">
 		<a class="link" href={resolve('/(public)/works/[workId]', { workId: work.id })}>
 			Открыть в библиотеке
 		</a>
 	</p>
 {/if}
 
-<form class="stack" onsubmit={save}>
+<form class="stack work-editor" onsubmit={save} aria-busy={!!busy}>
 	<section class="panel stack">
 		<h2>О произведении</h2>
-		<div class="field">
-			<label for="work-title">Название</label>
-			<input id="work-title" required maxlength="200" bind:value={model.title} {readonly} />
-			<Feedback {errs} field="title" />
-		</div>
-		<div class="field">
-			<label for="work-author">Автор</label>
-			<input id="work-author" required maxlength="200" bind:value={model.author} {readonly} />
-			<Feedback {errs} field="author" />
-		</div>
-		<div class="field">
-			<label for="work-description">Описание</label>
-			<textarea
-				id="work-description"
-				maxlength="4000"
-				rows="4"
-				bind:value={model.description}
-				{readonly}></textarea>
-			<Feedback {errs} field="description" />
+		<div class="metadata">
+			<div class="field">
+				<label for="work-title">Название</label>
+				<input
+					id="work-title"
+					required
+					maxlength="200"
+					bind:value={model.title}
+					{readonly}
+				/>
+				<Feedback {errs} field="title" />
+			</div>
+			<div class="field">
+				<label for="work-author">Автор</label>
+				<input
+					id="work-author"
+					required
+					maxlength="200"
+					bind:value={model.author}
+					{readonly}
+				/>
+				<Feedback {errs} field="author" />
+			</div>
+			<div class="field description">
+				<label for="work-description">Описание</label>
+				<textarea
+					id="work-description"
+					maxlength="4000"
+					rows="4"
+					bind:value={model.description}
+					{readonly}></textarea>
+				<Feedback {errs} field="description" />
+			</div>
 		</div>
 	</section>
 	<section class="panel stack">
@@ -377,7 +392,7 @@
 	</section>
 	<Feedback errs={errs.filter((err) => !err.field || !allFields.has(err.field))} />
 	{#if !readonly}
-		<div class="actions">
+		<div class="panel actions editor-actions">
 			<button class="button" type="submit" value="save" disabled={!!busy}>
 				{busy === 'save' ? 'Сохраняем…' : 'Сохранить черновик'}
 			</button>
@@ -421,6 +436,32 @@
 </form>
 
 <style>
+	.page-heading {
+		margin-top: 1.625rem;
+	}
+
+	.publication-note {
+		margin-bottom: 1.125rem;
+	}
+
+	.work-editor {
+		gap: 1.5rem;
+	}
+
+	.metadata {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 1.125rem;
+	}
+
+	.description {
+		grid-column: 1 / -1;
+	}
+
+	.editor-actions {
+		justify-content: end;
+	}
+
 	.editor-field {
 		flex: 1;
 		min-width: 12rem;
@@ -431,10 +472,11 @@
 	}
 
 	.segment {
+		min-inline-size: 0;
 		padding: 1rem;
+		margin: 0;
 		border: 1px solid var(--line);
 		border-radius: 0.75rem;
-		min-inline-size: 0;
 	}
 
 	.segment legend {
@@ -445,5 +487,15 @@
 	.fragment {
 		padding: 0.75rem 0;
 		border-top: 1px solid var(--line);
+	}
+
+	@media (width <= 600px) {
+		.metadata {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.editor-actions {
+			justify-content: start;
+		}
 	}
 </style>

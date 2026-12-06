@@ -5,10 +5,12 @@ using Teremok.Recordings.Database;
 using Teremok.Recordings.Messaging;
 using Teremok.Recordings.Storage;
 using Teremok.SharedApi.auth;
+using Teremok.SharedApi.logging;
 using Teremok.SharedApi.errors;
 using Teremok.SharedDatabase;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddServiceConsole();
 builder.Services.AddOpenApi();
 builder.Services.AddTeremokAuthentication(builder.Configuration);
 builder.Services.AddServiceHttpClient(builder.Configuration, CreateRenderEndpoint.ContentClient);
@@ -23,11 +25,15 @@ builder.Services.AddRecordingsMessaging(builder.Configuration, (services, messag
 });
 
 var app = builder.Build();
-await PostgresMigrations.Start(app.Services, typeof(DatabaseRegistration).Assembly);
+if (!await PostgresMigrations.Start(app.Services, typeof(DatabaseRegistration).Assembly)) {
+    Environment.ExitCode = 1;
+    return;
+}
 app.UseTeremokErrors();
 app.UseAuthentication();
 app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.MapOpenApi(); }
 app.MapGet("/health", () => Results.Ok()).AllowAnonymous();
 app.MapServiceEndpoints();
+app.LogWhenReady();
 app.Run();

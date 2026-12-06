@@ -71,7 +71,8 @@ public static class AuthenticationRegistration
             client.DefaultRequestHeaders.Add(CredentialHeader, credential);
             var context = provider.GetService<IHttpContextAccessor>()?.HttpContext;
             if (context is not null) { client.DefaultRequestHeaders.Add("X-Request-ID", context.TraceIdentifier); }
-        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
         services.AddHttpContextAccessor();
         return services;
     }

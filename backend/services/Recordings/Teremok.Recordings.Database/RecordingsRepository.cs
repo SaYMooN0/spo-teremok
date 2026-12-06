@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Teremok.Recordings.Core;
 using Teremok.SharedCore.work;
@@ -7,7 +8,7 @@ using Teremok.SharedDatabase;
 
 namespace Teremok.Recordings.Database;
 
-internal sealed partial class RecordingsRepository(NpgsqlDataSource dataSource) : IRecordingsRepository
+internal sealed partial class RecordingsRepository(NpgsqlDataSource dataSource, ILogger<RecordingsRepository> logger) : IRecordingsRepository
 {
     private const string PublicationsConsumer = "recordings.role-publications";
     private const string DisplayNamesConsumer = "recordings.display-names";
@@ -53,6 +54,12 @@ internal sealed partial class RecordingsRepository(NpgsqlDataSource dataSource) 
                 new { publication.PublicationId }, correlationId, ct);
         }
         await transaction.CommitAsync(ct);
+        if (inserted == 1) {
+            logger.LogInformation(
+                "[{LogKind}] Voice role published {PublicationId} for work {WorkId}, role {RoleId}, user {UserId}, request {CorrelationId}",
+                "business", publication.PublicationId, publication.WorkId, publication.RoleId, publication.OwnerId,
+                correlationId);
+        }
     }
 
     public async Task UpdateDisplayName(DisplayNameChanged change, Guid eventId, DateTimeOffset occurredAt,
@@ -136,43 +143,20 @@ internal sealed partial class RecordingsRepository(NpgsqlDataSource dataSource) 
             FROM published_role_items i JOIN published_roles p ON p.id = i.publication_id
             WHERE p.work_id = @WorkId AND p.id = ANY(@PublicationIds)
             """;
-        Dictionary<Guid, Guid> selections;
-        Dictionary<(Guid, Guid), string> keys;
+        RenderAssembly assembly;
         using (var result = await connection.QueryMultipleAsync(new CommandDefinition(selectionsSql, new {
             creation.WorkId,
             creation.PublicationIds
         }, transaction, cancellationToken: ct))) {
-            var rows = (await result.ReadAsync<SelectionRow>()).AsList();
-            var items = await result.ReadAsync<SelectionItem>();
-            if (rows.Count != creation.PublicationIds.Length ||
-                !rows.Select(row => row.RoleId).Order().SequenceEqual(content.Roles.Select(role => role.Id).Order())) {
-                return new CreationResult(null, "recordings.invalid_selections");
+            var rows = (await result.ReadAsync<PublicationSelection>()).AsList();
+            var items = await result.ReadAsync<PublicationAudio>();
+            var assembled = RenderAssembly.Build(creation, content, rows, items);
+            if (assembled.IsErr(out var error)) {
+                return new CreationResult(null, error.Code);
             }
-            selections = rows.ToDictionary(row => row.RoleId, row => row.Id);
-            keys = items.ToDictionary(item => (item.PublicationId, item.FragmentId), item => item.ObjectKey);
+            assembly = assembled.AsSuccess();
         }
 
-        var parts = new List<ManifestPart>();
-        foreach (var segment in content.Segments) {
-            var inputKeys = new List<string>();
-            foreach (var fragment in segment.Fragments) {
-                if (!selections.TryGetValue(fragment.RoleId, out var publicationId) ||
-                    !keys.TryGetValue((publicationId, fragment.Id), out var key)) {
-                    return new CreationResult(null, "recordings.incomplete_publication");
-                }
-                inputKeys.Add(key);
-            }
-            if (inputKeys.Count == 0) {
-                return new CreationResult(null, "recordings.incomplete_publication");
-            }
-            parts.Add(new ManifestPart(segment.Id, inputKeys.ToArray()));
-        }
-        if (parts.Count == 0 || parts.Sum(part => part.InputKeys.Length) != keys.Count) {
-            return new CreationResult(null, "recordings.incomplete_publication");
-        }
-
-        ManifestPart[] manifest = creation.SplitBySegment ? parts.ToArray() :
-            [new ManifestPart(null, parts.SelectMany(part => part.InputKeys).ToArray())];
         var id = Guid.NewGuid();
         const string insert = """
             INSERT INTO render_jobs(id, owner_id, work_id, display_name, status, format, split_by_segment,
@@ -190,7 +174,7 @@ internal sealed partial class RecordingsRepository(NpgsqlDataSource dataSource) 
             creation.SplitBySegment,
             IdempotencyKey = idempotencyKey,
             RequestHash = requestHash,
-            Manifest = JsonSerializer.Serialize(manifest, JsonOptions),
+            Manifest = JsonSerializer.Serialize(assembly.Manifest, JsonOptions),
             CorrelationId = correlationId
         }, transaction, cancellationToken: ct));
         if (inserted == 0) {
@@ -204,11 +188,13 @@ internal sealed partial class RecordingsRepository(NpgsqlDataSource dataSource) 
             """;
         await connection.ExecuteAsync(new CommandDefinition(insertSelections, new {
             Id = id,
-            RoleIds = selections.Keys.ToArray(),
-            PublicationIds = selections.Values.ToArray()
+            RoleIds = assembly.Selections.Keys.ToArray(),
+            PublicationIds = assembly.Selections.Values.ToArray()
         }, transaction, cancellationToken: ct));
         await Outbox.Add(connection, transaction, "RenderRequested", id, new { RenderId = id }, correlationId, ct);
         await transaction.CommitAsync(ct);
+        logger.LogInformation("[{LogKind}] Render queued {RenderId} for work {WorkId}, user {UserId}, request {CorrelationId}",
+            "business", id, creation.WorkId, ownerId, correlationId);
         return new CreationResult(id, null);
     }
 
@@ -314,8 +300,6 @@ internal sealed partial class RecordingsRepository(NpgsqlDataSource dataSource) 
     }
 
     private sealed record PublicationRow(Guid Id, Guid WorkId, Guid RoleId, string DisplayName, DateTime CreatedAt);
-    private sealed record SelectionRow(Guid Id, Guid RoleId);
-    private sealed record SelectionItem(Guid PublicationId, Guid FragmentId, string ObjectKey);
     private sealed record CreationRow(Guid Id, string RequestHash);
     private sealed record OutputRow(Guid JobId, int Index, Guid? SegmentId, string ObjectKey, string Format,
         long DurationMs, long ByteSize)

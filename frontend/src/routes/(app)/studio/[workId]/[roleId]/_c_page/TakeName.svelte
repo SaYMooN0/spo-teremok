@@ -106,7 +106,7 @@
 			<span></span>
 		{/if}
 	</div>
-	<div class="name-error"><Feedback {errs} /></div>
+	{#if errs.length}<Feedback {errs} />{/if}
 </div>
 
 <style>
@@ -116,10 +116,10 @@
 
 	.take-name {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 36px 36px;
+		grid-template-columns: minmax(0, 1fr) auto auto;
 		align-items: center;
-		gap: 6px;
-		height: 40px;
+		gap: 0.375rem;
+		min-height: 2.875rem;
 	}
 
 	input,
@@ -139,9 +139,5 @@
 
 	.name-text {
 		font-weight: 600;
-	}
-
-	.name-error {
-		min-height: 36px;
 	}
 </style>

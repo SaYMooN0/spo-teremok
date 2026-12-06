@@ -50,11 +50,13 @@ public static class CreateRenderEndpoint
         }
         catch (Exception error) when (!ct.IsCancellationRequested &&
             error is HttpRequestException or JsonException or OperationCanceledException) {
-            logger.LogWarning(error, "Could not load published content for {WorkId}", creation.WorkId);
+            logger.LogWarning("[{LogKind}] Could not load published content for {WorkId} ({ErrorType}), request {RequestId}",
+                "infrastructure", creation.WorkId, error.GetType().Name, http.TraceIdentifier);
             return RecordingResponses.Error(http, "recordings.content_unavailable", ErrCategory.Unexpected);
         }
         if (content is null || content.WorkId != creation.WorkId) {
-            logger.LogWarning("Content returned a different work for {WorkId}", creation.WorkId);
+            logger.LogError("[{LogKind}] Content returned a different work for {WorkId}, request {RequestId}",
+                "error", creation.WorkId, http.TraceIdentifier);
             return RecordingResponses.Error(http, "recordings.content_unavailable", ErrCategory.Unexpected);
         }
 

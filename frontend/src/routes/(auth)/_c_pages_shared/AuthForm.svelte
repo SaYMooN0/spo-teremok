@@ -2,18 +2,32 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { BookOpen01Icon } from '@hugeicons/core-free-icons';
+	import { tick } from 'svelte';
+	import Icon from '#lib/components/layout/Icon.svelte';
+	import PasswordInput from '#lib/components/_c_shared/PasswordInput.svelte';
 	import Feedback from '#lib/components/_c_shared/Feedback.svelte';
 	import { apiRequest, jsonRequest } from '#lib/ts/backend-communication/api-client.ts';
 	import type { Err } from '#lib/ts/errors/err.ts';
 
 	type Mode = 'login' | 'register' | 'forgot-password' | 'reset-password' | 'confirm-email';
-	let { mode }: { mode: Mode } = $props();
+	interface Props {
+		mode: Mode;
+	}
+	let { mode }: Props = $props();
 	const titles: Record<Mode, string> = {
-		login: 'Вход',
-		register: 'Регистрация',
+		login: 'С возвращением',
+		register: 'Создать аккаунт',
 		'forgot-password': 'Восстановление пароля',
 		'reset-password': 'Новый пароль',
 		'confirm-email': 'Подтверждение почты'
+	};
+	const descriptions: Record<Mode, string> = {
+		login: 'Войдите, чтобы продолжить работу с произведениями.',
+		register: 'После регистрации мы отправим письмо для подтверждения адреса.',
+		'forgot-password': 'Укажите адрес почты, на который зарегистрирован аккаунт.',
+		'reset-password': 'Задайте новый пароль для своего аккаунта.',
+		'confirm-email': 'Подтвердите адрес из письма, чтобы записывать и собирать озвучки.'
 	};
 	let email = $state('');
 	let displayName = $state('');
@@ -27,12 +41,21 @@
 	const passwordField = $derived(mode === 'reset-password' ? 'newPassword' : 'password');
 	const fields = new Set(['email', 'displayName', 'password', 'newPassword', 'repeat']);
 
+	const hasError = (field: string) => errs.some((err) => err.field === field);
+
+	async function focusError(form: HTMLFormElement) {
+		await tick();
+		form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+	}
+
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (busy) return;
+		const form = event.currentTarget as HTMLFormElement;
 		errs = [];
 		if (newPassword && password !== repeat) {
 			errs = [{ code: 'auth.password_mismatch', field: 'repeat' }];
+			await focusError(form);
 			return;
 		}
 		const bodies = {
@@ -50,6 +73,7 @@
 			}>(fetch, '/api/v1/auth/' + mode, jsonRequest('POST', bodies[mode]));
 			if (!result.isSuccess) {
 				errs = result.errs;
+				await focusError(form);
 				return;
 			}
 			password = '';
@@ -84,8 +108,10 @@
 	<title>{titles[mode]} — Теремок</title><meta name="referrer" content="no-referrer" />
 </svelte:head>
 
-<section class="panel narrow auth-panel stack">
-	<h1>{titles[mode]}</h1>
+<section class="auth-panel stack" aria-labelledby="auth-heading">
+	<span class="auth-mark"><Icon icon={BookOpen01Icon} size={25} /></span>
+	<h1 id="auth-heading">{titles[mode]}</h1>
+	{#if !done}<p class="muted">{descriptions[mode]}</p>{/if}
 	{#if done}
 		<div class="notice" role="status">
 			{#if mode === 'register'}Проверьте почту. Мы отправили письмо со ссылкой для
@@ -125,7 +151,11 @@
 						maxlength="60"
 						required
 						bind:value={displayName}
-					/><Feedback {errs} field="displayName" />
+						aria-invalid={hasError('displayName')}
+						aria-describedby={hasError('displayName')
+							? 'display-name-error'
+							: undefined}
+					/><Feedback {errs} field="displayName" id="display-name-error" />
 				</div>
 			{/if}
 			{#if mode === 'login' || mode === 'register' || mode === 'forgot-password'}
@@ -138,7 +168,9 @@
 						maxlength="254"
 						required
 						bind:value={email}
-					/><Feedback {errs} field="email" />
+						aria-invalid={hasError('email')}
+						aria-describedby={hasError('email') ? 'email-error' : undefined}
+					/><Feedback {errs} field="email" id="email-error" />
 				</div>
 			{/if}
 			{#if mode === 'login' || newPassword}
@@ -146,30 +178,38 @@
 					<label for="password">
 						{mode === 'reset-password' ? 'Новый пароль' : 'Пароль'}
 					</label>
-					<input
+					<PasswordInput
 						id="password"
 						name={passwordField}
-						type="password"
 						autocomplete={newPassword ? 'new-password' : 'current-password'}
 						minlength={newPassword ? 12 : undefined}
-						maxlength="128"
+						maxlength={128}
 						required
 						bind:value={password}
+						aria-invalid={hasError(passwordField)}
+						aria-describedby={hasError(passwordField)
+							? 'password-error'
+							: newPassword
+								? 'password-hint'
+								: undefined}
 					/>
-					{#if newPassword}<span class="muted">От 12 до 128 символов</span>{/if}
-					<Feedback {errs} field={passwordField} />
+					{#if newPassword}<span class="muted hint" id="password-hint">
+							От 12 до 128 символов
+						</span>{/if}
+					<Feedback {errs} field={passwordField} id="password-error" />
 				</div>
 			{/if}
 			{#if newPassword}
 				<div class="field">
-					<label for="repeat">Повторите пароль</label><input
+					<label for="repeat">Повторите пароль</label><PasswordInput
 						id="repeat"
-						type="password"
 						autocomplete="new-password"
-						maxlength="128"
+						maxlength={128}
 						required
 						bind:value={repeat}
-					/><Feedback {errs} field="repeat" />
+						aria-invalid={hasError('repeat')}
+						aria-describedby={hasError('repeat') ? 'repeat-error' : undefined}
+					/><Feedback {errs} field="repeat" id="repeat-error" />
 				</div>
 			{/if}
 			<Feedback errs={errs.filter((err) => !err.field || !fields.has(err.field))} />
@@ -188,7 +228,7 @@
 			</button>
 		</form>
 		{#if mode === 'login'}
-			<div class="actions">
+			<div class="auth-links">
 				<a class="link" href={resolve('/(auth)/register')}>Создать аккаунт</a><a
 					class="link"
 					href={resolve('/(auth)/forgot-password')}
@@ -201,3 +241,42 @@
 		{/if}
 	{/if}
 </section>
+
+<style>
+	.auth-panel {
+		width: 100%;
+		max-width: 25.375rem;
+	}
+
+	.auth-panel h1 {
+		font-size: 1.875rem;
+	}
+
+	.auth-mark {
+		display: grid;
+		place-items: center;
+		width: 3.625rem;
+		height: 3.625rem;
+		margin-bottom: 0.5rem;
+		border-radius: 0.875rem;
+		background: var(--pale);
+		color: var(--green);
+	}
+
+	form {
+		margin-top: 0.75rem;
+	}
+
+	.auth-links {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 0.75rem;
+		margin-top: 0.5rem;
+		font-size: 0.875rem;
+	}
+
+	.hint {
+		font-size: 0.875rem;
+	}
+</style>
