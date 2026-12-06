@@ -54,3 +54,37 @@ docker compose --profile edge ps
 ```
 
 Для согласованной резервной копии остановите стек и скопируйте тома PostgreSQL, Kafka, MinIO и Traefik. Храните копию `.env` отдельно с ограниченным доступом. При восстановлении заполните тома из одной копии до запуска. Для обновления после резервного копирования обновите рабочую ветку и повторите `up -d --build`.
+
+### Деплой на Мицар из ветки prod
+
+Когда изменения попадают в `prod`, GitHub запускает
+[Deploy Teremok to production](.github/workflows/deploy-prod.yml).
+Workflow подключается по SSH и передаёт SHA запуска. Сервер сверяет SHA
+с вершиной `prod`, собирает образы, запускает Compose и проверяет
+внутренний `/health` и публичный `/works` с проверкой TLS.
+Параллельные обновления сериализуются.
+
+Приватный SSH-ключ хранится в секрете репозитория
+`TEREMOK_DEPLOY_SSH_KEY`. Его публичная часть на сервере привязана к
+единственной команде развёртывания через `authorized_keys`:
+
+```text
+restrict,command="/usr/local/bin/with-deploy-lock /home/gray/.local/bin/teremok-deploy --actions" <public key>
+```
+
+Установите `deploy/mizar/deploy.sh` как
+`/home/gray/.local/bin/teremok-deploy`. Скрипту нужны существующая
+копия в `/home/gray/spo-teremok`, серверный `.env` и
+`compose.mizar.yaml` с сетью прокси `spo-teremok-edge`.
+При ошибке скрипт восстанавливает прежнюю ревизию и теги образов.
+Для миграций БД нужна обратная совместимость или отдельное восстановление.
+
+```sh
+journalctl -t teremok-deploy -n 40 --no-pager
+with-deploy-lock ~/.local/bin/teremok-deploy --redeploy
+```
+
+В `deploy/mizar/teremok.nginx.conf` лежит конфигурация HTTPS для
+существующего Nginx на Мицаре. При изменении этого файла обновите
+`~/edge-nginx/vhosts/teremok.conf`, затем выполните
+`docker exec edge-nginx nginx -t` и `docker exec edge-nginx nginx -s reload`.

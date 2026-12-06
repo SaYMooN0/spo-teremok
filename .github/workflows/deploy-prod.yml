@@ -1,0 +1,36 @@
+name: Deploy Teremok to production
+
+on:
+  push:
+    branches:
+      - prod
+
+permissions: {}
+
+concurrency:
+  group: teremok-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Deploy the prod revision over SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.TEREMOK_DEPLOY_SSH_KEY }}
+        shell: bash
+        run: |
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'unlink "$ssh_dir/key"; unlink "$ssh_dir/known_hosts"; rmdir "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          unset DEPLOY_SSH_KEY
+          cat > "$ssh_dir/known_hosts" <<'KNOWN_HOSTS'
+          [teremok.gray-advantage.ru]:48352 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB2/iQSvZ2DORVy6iNP7mvxlhcCFz4w/AXkNoBvmDhVH
+          KNOWN_HOSTS
+          ssh -T -p 48352 -i "$ssh_dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15 \
+            -o ServerAliveInterval=20 -o ServerAliveCountMax=6 \
+            gray@teremok.gray-advantage.ru "$GITHUB_SHA"
