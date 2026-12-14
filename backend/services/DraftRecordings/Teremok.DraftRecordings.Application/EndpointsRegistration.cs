@@ -8,6 +8,7 @@ public static class EndpointsRegistration
 {
     public static void MapServiceEndpoints(this IEndpointRouteBuilder endpoints) {
         endpoints.MapListTakes();
+        endpoints.MapTakeSelection();
         endpoints.MapUploadTake();
         endpoints.MapRenameTake();
         endpoints.MapDeleteTake();

@@ -91,6 +91,10 @@ internal sealed partial class DraftsRepository
             WITH completed AS (
                 UPDATE publication_operations SET status = 'Succeeded' WHERE id = @Id AND status = 'Pending'
                 RETURNING id, owner_id, delete_selected
+            ), cleared AS (
+                DELETE FROM take_selections s USING completed c, publication_items i
+                WHERE i.operation_id = c.id AND s.owner_id = c.owner_id AND s.take_id = i.take_id
+                    AND NOT c.delete_selected
             ), removed AS (
                 DELETE FROM takes
                 USING completed, publication_items

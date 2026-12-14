@@ -6,10 +6,11 @@ namespace Teremok.UnitTests;
 public sealed class RecordingDurationTests
 {
     [Theory]
-    [InlineData(1, 0.5, 8)]
-    [InlineData(5, 1, 12.5)]
-    [InlineData(157, 31.4, 240)]
-    [InlineData(1200, 240, 240)]
+    [InlineData(1, 0.1, 8)]
+    [InlineData(5, 0.2, 12.5)]
+    [InlineData(6, 0.24, 14)]
+    [InlineData(157, 6.28, 240)]
+    [InlineData(1200, 48, 240)]
     public void ValidWordCountsProduceBoundedDurationRanges(int words, double min, double max) =>
         Assert.Equal(new DurationRange(min, max), RecordingDuration.ForWordCount(words).AsSuccess());
 

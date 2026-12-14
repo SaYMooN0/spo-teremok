@@ -14,7 +14,7 @@ internal sealed partial class DraftsRepository(NpgsqlDataSource dataSource) : ID
         """;
 
     public async Task<TakePage> List(
-        UserId owner, Guid roleId, TakeSort sort, bool descending, int limit, int offset, CancellationToken ct) {
+        UserId owner, Guid roleId, Guid? fragmentId, TakeSort sort, bool descending, int limit, int offset, CancellationToken ct) {
         var column = sort switch {
             TakeSort.Date => "created_at",
             TakeSort.Duration => "duration_ms",
@@ -22,18 +22,30 @@ internal sealed partial class DraftsRepository(NpgsqlDataSource dataSource) : ID
             _ => throw new ArgumentOutOfRangeException(nameof(sort))
         };
         var direction = descending ? "DESC" : "ASC";
+        const string filter = """
+            WHERE owner_id = @Owner AND role_id = @RoleId
+              AND (CAST(@FragmentId AS uuid) IS NULL OR fragment_id = @FragmentId)
+            """;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        using var result = await connection.QueryMultipleAsync(new CommandDefinition($"""
-            SELECT count(*) FROM takes WHERE owner_id = @Owner AND role_id = @RoleId;
-            SELECT {TakeColumns} FROM takes WHERE owner_id = @Owner AND role_id = @RoleId
-            ORDER BY {column} {direction}, id {direction} LIMIT @Limit OFFSET @Offset;
-            """, new { Owner = owner.Value, RoleId = roleId, Limit = limit, Offset = offset },
+        using var result = await connection.QueryMultipleAsync(new CommandDefinition($$"""
+            SELECT count(*) AS Total,
+                   greatest(count(*), max(substring(name FROM '^Дубль №([0-9]{1,15})$')::bigint)) + 1 AS NextNumber
+            FROM takes {{filter}};
+            SELECT {{TakeColumns}} FROM takes {{filter}}
+            ORDER BY {{column}} {{direction}}, id {{direction}} LIMIT @Limit OFFSET @Offset;
+            SELECT DISTINCT fragment_id FROM takes WHERE owner_id = @Owner AND role_id = @RoleId;
+            SELECT t.id AS Id, t.fragment_id AS FragmentId, t.name AS Name
+            FROM takes t JOIN take_selections s ON t.id = s.take_id
+            WHERE t.owner_id = @Owner AND t.role_id = @RoleId;
+            """, new { Owner = owner.Value, RoleId = roleId, FragmentId = fragmentId, Limit = limit, Offset = offset },
             transaction, cancellationToken: ct));
-        var total = await result.ReadSingleAsync<long>();
+        var (total, nextNumber) = await result.ReadSingleAsync<(long, long)>();
         var items = (await result.ReadAsync<TakeRow>()).Select(row => row.ToTake()).ToArray();
+        var recorded = (await result.ReadAsync<Guid>()).AsList();
+        var selections = (await result.ReadAsync<SelectedTake>()).AsList();
         await transaction.CommitAsync(ct);
-        return new TakePage(items, total);
+        return new TakePage(items, total, nextNumber, recorded, selections);
     }
 
     public async Task<Take?> Find(UserId owner, Guid id, CancellationToken ct) {
@@ -60,7 +72,10 @@ internal sealed partial class DraftsRepository(NpgsqlDataSource dataSource) : ID
         await AdoptObjects(connection, transaction, [take.ObjectKey], ct);
         await connection.ExecuteAsync(new CommandDefinition("""
             INSERT INTO takes(id, owner_id, work_id, role_id, fragment_id, name, object_key, format, duration_ms, byte_size, created_at)
-            VALUES (@Id, @Owner, @WorkId, @RoleId, @FragmentId, @Name, @ObjectKey, @Format, @DurationMs, @ByteSize, @CreatedAt)
+            VALUES (@Id, @Owner, @WorkId, @RoleId, @FragmentId, @Name, @ObjectKey, @Format, @DurationMs, @ByteSize, @CreatedAt);
+            INSERT INTO take_selections(owner_id, fragment_id, take_id)
+            VALUES (@Owner, @FragmentId, @Id)
+            ON CONFLICT (owner_id, fragment_id) DO NOTHING;
             """, new {
             take.Id,
             Owner = take.OwnerId.Value,
@@ -75,6 +90,23 @@ internal sealed partial class DraftsRepository(NpgsqlDataSource dataSource) : ID
             take.CreatedAt
         }, transaction, cancellationToken: ct));
         await transaction.CommitAsync(ct);
+    }
+
+    public async Task<bool> Select(UserId owner, Guid id, CancellationToken ct) {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        var changed = await connection.ExecuteAsync(new CommandDefinition("""
+            INSERT INTO take_selections(owner_id, fragment_id, take_id)
+            SELECT owner_id, fragment_id, id FROM takes WHERE owner_id = @Owner AND id = @Id FOR KEY SHARE
+            ON CONFLICT (owner_id, fragment_id) DO UPDATE SET take_id = EXCLUDED.take_id
+            """, new { Owner = owner.Value, Id = id }, cancellationToken: ct));
+        return changed == 1;
+    }
+
+    public async Task Deselect(UserId owner, Guid id, CancellationToken ct) {
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await connection.ExecuteAsync(new CommandDefinition("""
+            DELETE FROM take_selections WHERE owner_id = @Owner AND take_id = @Id
+            """, new { Owner = owner.Value, Id = id }, cancellationToken: ct));
     }
 
     public async Task<Take?> Rename(UserId owner, Guid id, TakeName name, CancellationToken ct) {

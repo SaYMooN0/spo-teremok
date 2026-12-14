@@ -26,21 +26,7 @@
 	const route = $derived(page.route.id ?? '');
 	const auth = $derived(route.startsWith('/(auth)/'));
 	const unrestricted = $derived(data.user?.emailConfirmed && !data.user.mustChangePassword);
-	const current = $derived(
-		route.startsWith('/(admin)/admin/works')
-			? 'Произведения'
-			: route === '/(admin)/admin/statistics'
-				? 'Статистика'
-				: route === '/(app)/renders'
-					? 'Мои сборки'
-					: route === '/(app)/account'
-						? 'Аккаунт'
-						: route.startsWith('/(app)/studio/')
-							? 'Студия записи'
-							: route.includes('/[workId]')
-								? 'Произведение'
-								: 'Библиотека'
-	);
+	const studio = $derived(route.startsWith('/(app)/studio/'));
 </script>
 
 <svelte:head>
@@ -92,10 +78,7 @@
 					{/if}
 				{/if}
 			</nav>
-		</aside>
-		<div class="app-body">
-			<header class="topbar">
-				<span>{current}</span>
+			<div class="account-slot">
 				{#if data.user}
 					<AccountMenu
 						name={data.user.displayName}
@@ -105,9 +88,9 @@
 				{:else}
 					<a class="button secondary" href={resolve('/(auth)/login')}>Войти</a>
 				{/if}
-			</header>
-			<main id="main" tabindex="-1">{@render children()}</main>
-		</div>
+			</div>
+		</aside>
+		<main class:studio id="main" tabindex="-1">{@render children()}</main>
 	</div>
 {/if}
 <Toaster richColors position="bottom-right" />
@@ -180,33 +163,31 @@
 		font-weight: 600;
 	}
 
-	.app-body {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		min-height: 100vh;
-		margin-left: var(--sidebar-width);
-	}
-
-	.topbar {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 0.75rem;
-		min-height: 5.125rem;
-		padding: 0 var(--page-gutter);
-		border-bottom: 1px solid var(--line);
-		background: white;
+	.account-slot {
+		display: grid;
+		padding: 1rem 0;
+		border-top: 1px solid var(--line);
 		color: var(--muted);
-		font-size: 0.875rem;
 	}
 
 	main {
-		flex: 1;
-		width: 100%;
+		min-width: 0;
 		max-width: 110rem;
-		padding: 2.75rem var(--page-gutter) 3.625rem;
-		margin: 0 auto;
+		padding: 2rem var(--page-gutter) 3.625rem;
+		margin-left: var(--sidebar-width);
+	}
+
+	main.studio {
+		height: 100dvh;
+		padding: clamp(0.75rem, 2vh, 1.5rem) clamp(1rem, 2vw, 2.25rem);
+		overflow: hidden;
+	}
+
+	@media (width <= 990px), (height <= 620px) {
+		main.studio {
+			height: auto;
+			overflow: visible;
+		}
 	}
 
 	@media (width <= 1100px) {
@@ -251,16 +232,8 @@
 			display: none;
 		}
 
-		.app-body {
-			min-height: 0;
-			margin-left: 0;
-		}
-
-		.topbar {
-			min-height: 3.75rem;
-		}
-
 		main {
+			margin-left: 0;
 			padding-block: 1.75rem 2.5rem;
 		}
 	}

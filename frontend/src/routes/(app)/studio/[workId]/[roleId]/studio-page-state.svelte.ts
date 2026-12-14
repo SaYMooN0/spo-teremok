@@ -9,7 +9,8 @@ import { recordingRange, type AudioFormat } from '#lib/ts/media/recording-durati
 import type {
 	AcceptedOperation,
 	Content,
-	Page,
+	SelectedTake,
+	TakePage,
 	PublicationOperation,
 	Take
 } from '#lib/ts/work/contracts.ts';
@@ -24,7 +25,6 @@ export class StudioPageState {
 	readonly lines;
 	private readonly request = new AbortController();
 	private readonly storageKey: string;
-	private readonly selectionKey: string;
 	private stream: MediaStream | undefined;
 	private recorder: MediaRecorder | undefined;
 	private stopTimer: ReturnType<typeof setTimeout> | undefined;
@@ -35,12 +35,20 @@ export class StudioPageState {
 	private loadingRequest = 0;
 
 	fragmentId = $state('');
-	picked = $state<Record<string, Take>>({});
+	picked = $state<Record<string, SelectedTake>>({});
 	restoring = $state(false);
+	recordedFragments = $state<string[]>([]);
+	onlyUnvoiced = $state(false);
+	retainedFragment = $state('');
+	collapsed = $state(false);
+	sidebarWidth = $state(28);
+	recorderHeight = $state(55);
 	mode = $state<MediaMode>('idle');
 	previewUrl = $state('');
 	source = $state<'microphone' | 'file'>('microphone');
-	name = $state('');
+	private nextNumber = $state(1);
+	defaultName = $derived('Дубль №' + this.nextNumber);
+	private customName = $state<string>();
 	format = $state<AudioFormat>('mp3');
 	elapsed = $state(0);
 	takes = $state<Take[]>([]);
@@ -59,11 +67,11 @@ export class StudioPageState {
 	operation = $state<AcceptedOperation | null>(null);
 	operationStatus = $state<PublicationOperation['status'] | null>(null);
 
-	active = $derived.by(() => this.lines.find((line) => line.id === this.fragmentId));
-	lineIndex = $derived(this.active?.index ?? -1);
+	activeIndex = $derived.by(() => this.lines.findIndex((line) => line.id === this.fragmentId));
+	active = $derived.by(() => this.lines[this.activeIndex]);
 	nextMissing = $derived.by(() => {
 		const missing = this.lines.filter((line) => !this.picked[line.id]);
-		return missing.find((line) => line.index > this.lineIndex) ?? missing[0];
+		return missing.find((line) => line.index > this.activeIndex) ?? missing[0];
 	});
 	range = $derived(recordingRange(this.active?.wordCount ?? 0));
 	selectedCount = $derived(Object.keys(this.picked).length);
@@ -71,12 +79,15 @@ export class StudioPageState {
 		this.lines.length ? Math.round((this.selectedCount / this.lines.length) * 100) : 0
 	);
 	isPublishing = $derived(this.startingPublication || this.operationStatus === 'Pending');
+	selectionBusy = $derived(
+		this.isPublishing || this.busyTakeId !== null || this.mode === 'saving' || this.listBusy
+	);
 
 	constructor(
 		readonly roleId: string,
 		userId: string,
 		content: Content,
-		takes: ApiResult<Page<Take>>
+		takes: ApiResult<TakePage>
 	) {
 		this.roleName = content.roles.find((role) => role.id === roleId)?.name ?? '';
 		const speakers = Object.fromEntries(content.roles.map((role) => [role.id, role.name]));
@@ -92,11 +103,34 @@ export class StudioPageState {
 			.map((line, index) => ({ ...line, index }));
 		this.fragmentId = this.lines[0]?.id ?? '';
 		this.storageKey = 'teremok:publication:' + userId + ':' + roleId;
-		this.selectionKey = 'teremok:takes:' + userId + ':' + roleId;
-		if (takes.isSuccess) {
-			this.takes = takes.data.items;
-			this.total = takes.data.total;
-		} else this.listErrors = takes.errs;
+		if (takes.isSuccess) this.applyPage(takes.data);
+		else this.listErrors = takes.errs;
+	}
+
+	private applyPage(page: TakePage) {
+		this.takes = page.items;
+		this.total = page.total;
+		this.nextNumber = page.nextNumber;
+		this.recordedFragments = page.recordedFragments;
+		this.picked = Object.fromEntries(page.selections.map((take) => [take.fragmentId, take]));
+	}
+
+	setUnvoiced(enabled: boolean) {
+		this.onlyUnvoiced = enabled;
+		this.retainedFragment = '';
+	}
+
+	private retainIfNewSelection(fragmentId: string) {
+		if (this.onlyUnvoiced && !this.picked[fragmentId] && this.fragmentId === fragmentId)
+			this.retainedFragment = fragmentId;
+	}
+
+	get name() {
+		return this.customName ?? this.defaultName;
+	}
+
+	set name(value: string) {
+		this.customName = value;
 	}
 
 	allowDiscard() {
@@ -104,11 +138,17 @@ export class StudioPageState {
 	}
 
 	selectFragment(id: string) {
-		if (this.mode !== 'idle' || this.fragmentId === id) return;
+		if (this.mode !== 'idle' || this.busyTakeId || this.fragmentId === id) return;
 		if (!this.allowDiscard()) return;
 		this.discard();
+		this.retainedFragment = '';
 		this.fragmentId = id;
 		this.mediaErrors = [];
+		this.takes = [];
+		this.total = 0;
+		this.nextNumber = 1;
+		this.offset = 0;
+		void this.loadTakes();
 	}
 
 	setSource(source: StudioPageState['source']) {
@@ -120,7 +160,11 @@ export class StudioPageState {
 	}
 
 	discard() {
-		this.name = '';
+		this.customName = undefined;
+		this.clearAudio();
+	}
+
+	private clearAudio() {
 		if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
 		this.previewUrl = '';
 		this.recorded = undefined;
@@ -128,7 +172,6 @@ export class StudioPageState {
 	}
 
 	private prepare(blob: Blob) {
-		this.discard();
 		this.recorded = blob;
 		this.previewUrl = URL.createObjectURL(blob);
 	}
@@ -136,7 +179,7 @@ export class StudioPageState {
 	chooseFile(file: File | undefined) {
 		if (!file || !this.allowDiscard()) return;
 		this.mediaErrors = [];
-		this.discard();
+		this.clearAudio();
 		if (file.size > fileLimit) {
 			this.mediaErrors = [{ code: 'request.too_large', field: 'file' }];
 		} else this.prepare(file);
@@ -153,7 +196,7 @@ export class StudioPageState {
 	async startRecording() {
 		if (this.mode !== 'idle' || !this.fragmentId || this.request.signal.aborted) return;
 		if (!this.allowDiscard()) return;
-		this.discard();
+		this.clearAudio();
 		this.mediaErrors = [];
 		if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder !== 'function') {
 			this.mediaErrors = [{ code: 'audio.recorder_unsupported' }];
@@ -228,10 +271,12 @@ export class StudioPageState {
 	}
 
 	async saveTake() {
-		if (this.mode !== 'idle' || !this.recorded || !this.fragmentId) return false;
-		const name = this.name.trim();
+		if (this.mode !== 'idle' || !this.recorded || !this.fragmentId || this.listBusy)
+			return false;
+		if (this.busyTakeId || this.isPublishing) return false;
+		const name = this.name.trim() || this.defaultName;
 		this.mediaErrors = [];
-		if (!name || name.length > 80) {
+		if (name.length > 80) {
 			this.mediaErrors = [{ code: 'validation.take_name', field: 'name' }];
 			return false;
 		}
@@ -267,8 +312,8 @@ export class StudioPageState {
 				this.mediaErrors = result.errs;
 				return false;
 			}
-			if (!this.picked[result.data.fragmentId]) this.selectTake(result.data);
-			this.name = '';
+			this.retainIfNewSelection(result.data.fragmentId);
+			this.nextNumber++;
 			this.discard();
 			await this.loadTakes(0);
 			return true;
@@ -278,16 +323,18 @@ export class StudioPageState {
 	}
 
 	async loadTakes(offset = this.offset) {
+		if (!this.fragmentId) return;
 		const call = ++this.loadingRequest;
 		this.listBusy = true;
 		this.listErrors = [];
 		const query = new SvelteURLSearchParams({
+			fragmentId: this.fragmentId,
 			sort: this.sort,
 			direction: this.direction,
 			limit: String(limit),
 			offset: String(offset)
 		});
-		const result = await apiRequest<Page<Take>>(
+		const result = await apiRequest<TakePage>(
 			fetch,
 			'/api/v1/roles/' + this.roleId + '/takes?' + query,
 			{ signal: this.request.signal }
@@ -302,74 +349,84 @@ export class StudioPageState {
 			await this.loadTakes(Math.max(0, Math.floor((result.data.total - 1) / limit) * limit));
 			return;
 		}
-		this.takes = result.data.items;
-		this.total = result.data.total;
+		this.applyPage(result.data);
 		this.offset = offset;
 	}
 
-	private saveSelection() {
-		try {
-			const ids = Object.values(this.picked).map((take) => take.id);
-			if (ids.length) localStorage.setItem(this.selectionKey, JSON.stringify(ids));
-			else localStorage.removeItem(this.selectionKey);
-		} catch {
-			// Storage may be disabled. The current session still works.
-		}
-	}
-
-	async restoreSelection() {
-		if (this.listErrors.length) return;
+	// The previous studio kept the reader's choices in this browser.
+	async resume(userId: string) {
+		this.restorePublication();
+		if (this.isPublishing || this.listErrors.length) return;
+		const key = 'teremok:takes:' + userId + ':' + this.roleId;
 		let ids: unknown;
 		try {
-			ids = JSON.parse(localStorage.getItem(this.selectionKey) ?? 'null');
+			ids = JSON.parse(localStorage.getItem(key) ?? 'null');
 		} catch {
-			return;
+			// Storage may be disabled.
 		}
-		if (!Array.isArray(ids) || !ids.length) return;
-		const missing = new SvelteSet(ids);
-		const restored: Record<string, Take> = {};
-		const collect = (items: Take[]) => {
-			for (const take of items) {
-				if (missing.delete(take.id)) restored[take.fragmentId] = take;
-			}
-		};
-		collect(this.takes);
-		this.restoring = true;
-		try {
-			for (
-				let offset = this.takes.length;
-				missing.size && offset < this.total;
-				offset += 100
-			) {
-				const result = await apiRequest<Page<Take>>(
-					fetch,
-					'/api/v1/roles/' + this.roleId + '/takes?limit=100&offset=' + offset,
-					{ signal: this.request.signal }
-				);
-				if (this.request.signal.aborted) return;
-				if (!result.isSuccess) {
-					this.listErrors = result.errs;
-					return;
+		if (Array.isArray(ids) && ids.length) {
+			this.restoring = true;
+			try {
+				const missing = new SvelteSet(ids);
+				for (let offset = 0; missing.size; offset += 100) {
+					const page = await apiRequest<TakePage>(
+						fetch,
+						'/api/v1/roles/' + this.roleId + '/takes?limit=100&offset=' + offset,
+						{ signal: this.request.signal }
+					);
+					if (this.request.signal.aborted) return;
+					if (!page.isSuccess) {
+						this.listErrors = page.errs;
+						return;
+					}
+					for (const take of page.data.items) {
+						if (!missing.delete(take.id) || this.picked[take.fragmentId]) continue;
+						await this.setSelection(take, true);
+						if (this.request.signal.aborted || this.listErrors.length) return;
+					}
+					if (offset + 100 >= page.data.total) break;
 				}
-				collect(result.data.items);
+				try {
+					localStorage.removeItem(key);
+				} catch {
+					// Existing server choices always take precedence.
+				}
+			} finally {
+				this.restoring = false;
 			}
-			this.picked = restored;
-			const next = this.lines.find((line) => !restored[line.id]);
-			if (next) this.fragmentId = next.id;
-		} finally {
-			this.restoring = false;
 		}
+		const next = this.lines.find((line) => !this.picked[line.id]);
+		if (next) this.selectFragment(next.id);
 	}
 
-	selectTake(take: Take) {
-		this.picked[take.fragmentId] = take;
-		this.saveSelection();
-		if (!this.isPublishing) this.operationErrors = [];
-	}
-
-	deselectTake(fragmentId: string) {
-		delete this.picked[fragmentId];
-		this.saveSelection();
+	async setSelection(take: SelectedTake, selected: boolean) {
+		if (this.selectionBusy) return;
+		this.busyTakeId = take.id;
+		this.operationErrors = [];
+		const previous = this.picked[take.fragmentId];
+		if (selected) {
+			this.retainIfNewSelection(take.fragmentId);
+			this.picked[take.fragmentId] = take;
+		} else delete this.picked[take.fragmentId];
+		try {
+			const result = await apiRequest<void>(
+				fetch,
+				'/api/v1/takes/' + take.id + '/selection',
+				{
+					method: selected ? 'PUT' : 'DELETE',
+					signal: this.request.signal
+				}
+			);
+			if (!result.isSuccess) {
+				if (previous) this.picked[take.fragmentId] = previous;
+				else delete this.picked[take.fragmentId];
+				await this.loadTakes();
+				if (selected) this.listErrors = result.errs;
+				else this.operationErrors = result.errs;
+			}
+		} finally {
+			this.busyTakeId = null;
+		}
 	}
 
 	async renameTake(take: Take, rawName: string): Promise<Err[]> {
@@ -384,8 +441,7 @@ export class StudioPageState {
 			if (!result.isSuccess) return result.errs;
 			if (this.picked[take.fragmentId]?.id === take.id)
 				this.picked[take.fragmentId] = result.data;
-			if (this.sort === 'name') await this.loadTakes();
-			else this.takes = this.takes.map((item) => (item.id === take.id ? result.data : item));
+			if (this.fragmentId === take.fragmentId) await this.loadTakes();
 			return [];
 		} finally {
 			this.busyTakeId = null;
@@ -404,7 +460,7 @@ export class StudioPageState {
 				this.listErrors = result.errs;
 				return false;
 			}
-			if (this.picked[take.fragmentId]?.id === take.id) this.deselectTake(take.fragmentId);
+			if (this.picked[take.fragmentId]?.id === take.id) delete this.picked[take.fragmentId];
 			await this.loadTakes();
 			return true;
 		} finally {
@@ -413,7 +469,7 @@ export class StudioPageState {
 	}
 
 	async publish() {
-		if (this.isPublishing || this.selectedCount !== this.lines.length || !this.selectedCount)
+		if (this.selectionBusy || this.selectedCount !== this.lines.length || !this.selectedCount)
 			return;
 		const input = {
 			takeIds: this.lines.map((line) => this.picked[line.id].id),
@@ -449,7 +505,6 @@ export class StudioPageState {
 	}
 
 	restorePublication() {
-		if (this.request.signal.aborted) return;
 		try {
 			const id = sessionStorage.getItem(this.storageKey);
 			if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
@@ -484,7 +539,6 @@ export class StudioPageState {
 				if (result.data.status === 'Pending') return;
 				if (result.data.status === 'Succeeded') {
 					this.picked = {};
-					this.saveSelection();
 					this.deleteSelected = false;
 					await this.loadTakes();
 				} else

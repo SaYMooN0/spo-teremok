@@ -164,7 +164,7 @@
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
-		max-width: 100%;
+		width: 100%;
 		padding: 0.375rem 0.625rem 0.375rem 0.375rem;
 		border-radius: 0.625rem;
 		font-size: 0.9375rem;
@@ -203,21 +203,25 @@
 
 	.chevron {
 		display: flex;
+		margin-left: auto;
 		color: var(--muted);
 		transition: transform 150ms;
+		transform: rotate(180deg);
 	}
 
 	.chevron.open {
-		transform: rotate(180deg);
+		transform: none;
 	}
 
 	.account-menu {
 		position: absolute;
-		top: calc(100% + 0.625rem);
-		right: 0;
+		bottom: calc(100% + 0.625rem);
+		left: 0;
 		z-index: 20;
 		width: min(20.75rem, calc(100vw - 2.5rem));
+		max-height: calc(100dvh - 6rem);
 		padding: 0.375rem;
+		overflow-y: auto;
 		border-radius: 0.875rem;
 		background: white;
 		box-shadow: 0 0.875rem 2.5rem #19332629;
@@ -284,7 +288,7 @@
 	@keyframes appear {
 		from {
 			opacity: 0;
-			transform: translateY(-0.25rem);
+			transform: translateY(0.25rem);
 		}
 	}
 </style>

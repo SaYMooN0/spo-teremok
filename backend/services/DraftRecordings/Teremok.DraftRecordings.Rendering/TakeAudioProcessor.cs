@@ -58,7 +58,7 @@ internal sealed class TakeAudioProcessor(string ffprobe, string ffmpeg) : ITakeA
         catch (JsonException) { return InvalidAudio(); }
         catch (TimeoutException) { return InvalidAudio(); }
 
-        if (decodedDuration < range.MinSeconds - Tolerance || decodedDuration > range.MaxSeconds + Tolerance) {
+        if (decodedDuration < range.MinSeconds || decodedDuration > range.MaxSeconds + Tolerance) {
             return DurationError(range);
         }
 

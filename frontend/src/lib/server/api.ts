@@ -52,7 +52,8 @@ const routes: [Service, string, string][] = [
 	['DRAFTS', 'GET', `roles/${guid}/takes|takes/${guid}/audio|publication-operations/${guid}`],
 	['DRAFTS', 'POST', `fragments/${guid}/takes|roles/${guid}/publications`],
 	['DRAFTS', 'PATCH', `takes/${guid}`],
-	['DRAFTS', 'DELETE', `takes/${guid}`],
+	['DRAFTS', 'PUT', `takes/${guid}/selection`],
+	['DRAFTS', 'DELETE', `takes/${guid}(?:/selection)?`],
 	[
 		'RECORDINGS',
 		'GET',
@@ -257,6 +258,7 @@ async function refreshSession(event: RequestEvent, scope: SessionScope, refreshT
 	const session = await pending;
 	if (session) saveSession(event, scope, session);
 	else if (session === null) clearSession(event, scope);
+	else event.locals.sessionUnavailable = true;
 }
 
 export async function restoreSession(event: RequestEvent) {
@@ -274,7 +276,10 @@ export async function restoreSession(event: RequestEvent) {
 		}
 		await me.body?.cancel();
 		delete event.locals.accessToken;
-		if (me.status !== 401 && me.status !== 403) return;
+		if (me.status !== 401 && me.status !== 403) {
+			event.locals.sessionUnavailable = true;
+			return;
+		}
 	}
 	const refreshToken = event.cookies.get(names.refresh);
 	if (refreshToken) await refreshSession(event, scope, refreshToken);
@@ -293,6 +298,7 @@ export async function proxy(event: RequestEvent) {
 	const { request, url } = event;
 	const path = url.pathname;
 	if (!isTrustedOrigin(event)) return failure(event, 'auth.forbidden', 403);
+	if (event.locals.sessionUnavailable) return failure(event, 'network.unavailable', 503);
 	if (path === '/api/v1/auth/me') {
 		if (!event.locals.user) return failure(event, 'auth.required', 401);
 		return json(event.locals.user, { headers: { 'cache-control': 'no-store' } });

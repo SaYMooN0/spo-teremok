@@ -5,6 +5,7 @@ declare global {
 		interface Locals {
 			user: User | null;
 			accessToken?: string;
+			sessionUnavailable?: boolean;
 			requestId: string;
 		}
 	}
