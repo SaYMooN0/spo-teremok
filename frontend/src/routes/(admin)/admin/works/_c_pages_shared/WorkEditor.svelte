@@ -6,7 +6,8 @@
 		Add01Icon,
 		ArrowDown01Icon,
 		ArrowUp01Icon,
-		Delete02Icon
+		Delete02Icon,
+		Upload01Icon
 	} from '@hugeicons/core-free-icons';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -14,6 +15,7 @@
 	import Icon from '#lib/components/layout/Icon.svelte';
 	import { apiRequest, jsonRequest } from '#lib/ts/backend-communication/api-client.ts';
 	import type { Err } from '#lib/ts/errors/err.ts';
+	import { errMessage } from '#lib/ts/errors/ru.ts';
 	import type { AdminWork, WorkInput } from '#lib/ts/work/contracts.ts';
 
 	let { work }: { work?: AdminWork } = $props();
@@ -31,7 +33,20 @@
 	const copy = (): WorkInput => JSON.parse(JSON.stringify(initial)) as WorkInput;
 	let model = $state<WorkInput>(untrack(copy));
 	let errs = $state<Err[]>([]);
-	let busy = $state<'save' | 'publish' | 'delete' | ''>('');
+	let busy = $state<'save' | 'publish' | 'delete' | 'import' | ''>('');
+	let importDialog = $state<HTMLDialogElement>();
+	let importInput = $state<HTMLInputElement>();
+	let importFile = $state<File>();
+	let importErrors = $state<Err[]>([]);
+	const hasInput = $derived(
+		!!(
+			model.title ||
+			model.author ||
+			model.description ||
+			model.roles.length ||
+			model.segments.length
+		)
+	);
 	let confirmDelete = $state(false);
 	const readonly = $derived(work?.status === 'Published');
 	const pending = $derived(readonly && !work?.contentReady);
@@ -75,6 +90,36 @@
 	}
 	function addSegment() {
 		model.segments.push({ key: 'segment-' + crypto.randomUUID(), title: '', fragments: [] });
+	}
+
+	async function importWork() {
+		if (work || busy || !importFile) return;
+		busy = 'import';
+		importErrors = [];
+		try {
+			const result = await apiRequest<{ work: AdminWork; changed: boolean }>(
+				fetch,
+				'/api/v1/admin/works/import',
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: importFile
+				}
+			);
+			if (!result.isSuccess) {
+				importErrors = result.errs;
+				return;
+			}
+			importDialog?.close();
+			toast.success(
+				result.data.changed ? 'Черновик импортирован' : 'Открыт существующий черновик'
+			);
+			await goto(resolve('/(admin)/admin/works/[workId]', { workId: result.data.work.id }), {
+				invalidateAll: true
+			});
+		} finally {
+			busy = '';
+		}
 	}
 
 	async function save(event: SubmitEvent) {
@@ -142,6 +187,85 @@
 		<span class="badge" class:positive={readonly && !pending}>
 			{pending ? 'Готовится к показу' : readonly ? 'Опубликовано' : 'Черновик'}
 		</span>
+	{:else}
+		<button
+			type="button"
+			class="button secondary"
+			disabled={!!busy}
+			onclick={() => importDialog?.showModal()}
+		>
+			<Icon icon={Upload01Icon} size={18} /> Импортировать JSON
+		</button>
+		<dialog
+			bind:this={importDialog}
+			aria-labelledby="import-heading"
+			oncancel={(event) => {
+				if (busy) event.preventDefault();
+			}}
+			onclose={() => {
+				if (importInput) importInput.value = '';
+				importFile = undefined;
+				importErrors = [];
+			}}
+		>
+			<div class="stack">
+				<h2 id="import-heading">Импорт произведения</h2>
+				<p class="muted">
+					Выберите JSON с ролями, сегментами и репликами. Если черновик с таким же ключом <code>
+						importKey
+					</code> уже есть, импорт заменит его содержимое.
+				</p>
+				{#if hasInput}
+					<p class="notice">
+						После импорта введённые на этой странице данные будут потеряны.
+					</p>
+				{/if}
+				<div class="field">
+					<label for="work-import">Файл JSON</label>
+					<input
+						type="file"
+						id="work-import"
+						bind:this={importInput}
+						accept=".json,application/json"
+						disabled={!!busy}
+						onchange={(event) => {
+							importFile = event.currentTarget.files?.[0];
+							importErrors = [];
+						}}
+					/>
+				</div>
+				{#if importErrors.length}
+					<ul class="error-list" role="alert">
+						{#each importErrors as err, index (index)}
+							<li>
+								{#if err.field}<code>{err.field}</code> —
+								{/if}{err.code === 'request.invalid_json'
+									? 'Проверьте синтаксис и структуру JSON.'
+									: errMessage(err)}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<div class="actions editor-actions">
+					<button
+						class="button secondary"
+						type="button"
+						disabled={!!busy}
+						onclick={() => importDialog?.close()}
+					>
+						Отмена
+					</button>
+					<button
+						class="button"
+						type="button"
+						disabled={!importFile || !!busy}
+						onclick={importWork}
+					>
+						{busy === 'import' ? 'Импортируем…' : 'Импортировать черновик'}
+					</button>
+				</div>
+			</div>
+		</dialog>
 	{/if}
 </div>
 {#if pending}
@@ -436,6 +560,35 @@
 </form>
 
 <style>
+	dialog {
+		width: min(36rem, 94vw);
+		padding: 1.5rem;
+		border: 1px solid var(--line);
+		border-radius: 0.875rem;
+		color: inherit;
+		box-shadow: 0 1rem 4rem #17311d26;
+	}
+
+	dialog::backdrop {
+		background: #14231b66;
+	}
+
+	dialog .stack {
+		grid-template-columns: minmax(0, 1fr);
+		overflow-wrap: anywhere;
+	}
+
+	input::file-selector-button {
+		padding: 0.5rem 0.75rem;
+		margin-right: 0.75rem;
+		border: 0;
+		border-radius: 0.5rem;
+		background: var(--pale);
+		color: var(--green-hover);
+		font: inherit;
+		cursor: pointer;
+	}
+
 	.page-heading {
 		margin-top: 1.625rem;
 	}

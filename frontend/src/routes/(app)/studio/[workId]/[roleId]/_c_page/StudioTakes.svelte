@@ -20,11 +20,8 @@
 	}
 
 	let { state }: Props = $props();
-	const lineNumbers = $derived(
-		Object.fromEntries(state.lines.map((line, index) => [line.id, index + 1]))
-	);
-	const publicationBusy = $derived(state.isPublishing || state.busyTakeId !== null);
-	const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+	const publicationBusy = $derived(state.selectionBusy);
+	const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 
 	async function deleteTake(take: Take) {
 		if (publicationBusy || !window.confirm('Удалить дубль «' + take.name + '»?')) return;
@@ -37,116 +34,125 @@
 	}
 </script>
 
-<section class="panel stack" aria-labelledby="takes-heading" aria-busy={state.listBusy}>
+<section class="panel takes" aria-labelledby="takes-heading" aria-busy={state.listBusy}>
 	<div class="row take-toolbar">
-		<h2 id="takes-heading">Мои дубли</h2>
-		<div class="row">
-			<label for="studio-sort">Сортировка</label>
-			<select
-				id="studio-sort"
-				bind:value={state.sort}
-				disabled={state.busyTakeId !== null}
-				onchange={() => state.loadTakes(0)}
-			>
-				<option value="date">По дате</option><option value="duration">
-					По длине
-				</option><option value="name">По имени</option>
-			</select>
-			<button
-				type="button"
-				class="icon-button"
-				class:reversed={state.direction === 'asc'}
-				aria-label={state.direction === 'asc'
-					? 'По возрастанию. Сменить порядок'
-					: 'По убыванию. Сменить порядок'}
-				title={state.direction === 'asc' ? 'По возрастанию' : 'По убыванию'}
-				disabled={state.busyTakeId !== null}
-				onclick={toggleDirection}
-			>
-				<Icon icon={ArrowDown01Icon} size={18} />
-			</button>
-		</div>
+		<h2 id="takes-heading">Мои дубли <span class="badge">{state.total}</span></h2>
+		{#if state.total > 1}
+			<div class="row">
+				<label class="sr-only" for="studio-sort">Сортировка</label>
+				<select
+					id="studio-sort"
+					bind:value={state.sort}
+					disabled={state.busyTakeId !== null}
+					onchange={() => state.loadTakes(0)}
+				>
+					<option value="date">По дате</option><option value="duration">
+						По длине
+					</option><option value="name">По имени</option>
+				</select>
+				<button
+					type="button"
+					class="icon-button"
+					class:reversed={state.direction === 'asc'}
+					aria-label={state.direction === 'asc'
+						? 'По возрастанию. Сменить порядок'
+						: 'По убыванию. Сменить порядок'}
+					title={state.direction === 'asc' ? 'По возрастанию' : 'По убыванию'}
+					disabled={state.busyTakeId !== null}
+					onclick={toggleDirection}
+				>
+					<Icon icon={ArrowDown01Icon} size={18} />
+				</button>
+			</div>
+		{/if}
 	</div>
-	{#if state.listErrors.length}
-		<Feedback errs={state.listErrors} />
-		<div>
-			<button
-				type="button"
-				class="button secondary"
-				disabled={state.listBusy}
-				onclick={() => state.loadTakes()}
-			>
-				Обновить список
-			</button>
-		</div>
-	{/if}
-	{#if state.listBusy}<span class="muted" role="status">Обновляем список…</span>{/if}
-	<ul class="list take-list">
-		{#each state.takes as take (take.id)}
-			<li class="take-item" class:chosen={state.picked[take.fragmentId]?.id === take.id}>
-				<div class="take-identity">
-					<div class="row take-details">
-						<span class="badge">
-							Реплика {lineNumbers[take.fragmentId] ?? '—'}
-						</span><span class="muted">
-							<DateLabel value={take.createdAt} /> · {formatNumber.format(
-								take.durationMs / 1000
-							)} сек. · {take.format.toUpperCase()}
-						</span>
-					</div>
-					<TakeName
-						name={take.name}
-						busy={state.busyTakeId === take.id}
-						locked={publicationBusy && state.busyTakeId !== take.id}
-						onSave={(name) => state.renameTake(take, name)}
-					/>
-				</div>
-				<div class="row take-controls">
-					<audio
-						controls
-						preload="none"
-						aria-label={'Прослушать ' + take.name}
-						src={'/api/v1/takes/' + take.id + '/audio'}
-					></audio>
-					<a
-						class="icon-button"
-						href={resolve('/api/v1/[...path]?download=true', {
-							path: 'takes/' + take.id + '/audio'
-						})}
-						aria-label={'Скачать ' + take.name}
-						title="Скачать"
-						download
-					>
-						<Icon icon={Download01Icon} size={18} />
-					</a>
+	{#key state.fragmentId + ':' + state.offset}
+		<div class="take-scroll">
+			{#if state.listErrors.length}
+				<Feedback errs={state.listErrors} />
+				<div>
 					<button
 						type="button"
-						class="icon-button delete-take"
-						aria-label={'Удалить ' + take.name}
-						title="Удалить дубль"
-						disabled={publicationBusy}
-						onclick={() => deleteTake(take)}
+						class="button secondary"
+						disabled={state.listBusy}
+						onclick={() => state.loadTakes()}
 					>
-						<Icon icon={Delete02Icon} size={18} />
+						Обновить список
 					</button>
 				</div>
-				<label class="check-label">
-					<input
-						type="radio"
-						name={'take-' + take.fragmentId}
-						checked={state.picked[take.fragmentId]?.id === take.id}
-						disabled={state.isPublishing}
-						onchange={() => state.selectTake(take)}
-					/>
-					Выбрать для публикации
-				</label>
-			</li>
-		{:else}
-			{#if !state.listBusy && !state.listErrors.length}<li class="muted">
-					Вы ещё не сохранили ни одного дубля.
-				</li>{/if}
-		{/each}
-	</ul>
+			{/if}
+			{#if state.listBusy}<span class="muted" role="status">Обновляем список…</span>{/if}
+			<ul class="list take-list">
+				{#each state.takes as take (take.id)}
+					<li
+						class="take-item"
+						class:chosen={state.picked[take.fragmentId]?.id === take.id}
+					>
+						<div class="take-identity">
+							<div class="row take-details">
+								<span class="muted">
+									<DateLabel value={take.createdAt} /> · {formatNumber.format(
+										take.durationMs / 1000
+									)} сек. · {take.format.toUpperCase()}
+								</span>
+							</div>
+							<TakeName
+								name={take.name}
+								busy={state.busyTakeId === take.id}
+								locked={publicationBusy && state.busyTakeId !== take.id}
+								onSave={(name) => state.renameTake(take, name)}
+							/>
+						</div>
+						<div class="row take-controls">
+							<audio
+								controls
+								preload="none"
+								aria-label={'Прослушать ' + take.name}
+								src={'/api/v1/takes/' + take.id + '/audio'}
+							></audio>
+							<a
+								class="icon-button"
+								href={resolve('/api/v1/[...path]?download=true', {
+									path: 'takes/' + take.id + '/audio'
+								})}
+								aria-label={'Скачать ' + take.name}
+								title="Скачать"
+								download
+							>
+								<Icon icon={Download01Icon} size={18} />
+							</a>
+							<button
+								type="button"
+								class="icon-button delete-take"
+								aria-label={'Удалить ' + take.name}
+								title="Удалить дубль"
+								disabled={publicationBusy}
+								onclick={() => deleteTake(take)}
+							>
+								<Icon icon={Delete02Icon} size={18} />
+							</button>
+						</div>
+						<label class="check-label">
+							<input
+								type="radio"
+								name={'take-' + take.fragmentId}
+								checked={state.picked[take.fragmentId]?.id === take.id}
+								disabled={publicationBusy}
+								onchange={() => state.setSelection(take, true)}
+							/>
+							{state.picked[take.fragmentId]?.id === take.id
+								? 'Выбран для публикации'
+								: 'Выбрать для публикации'}
+						</label>
+					</li>
+				{:else}
+					{#if !state.listBusy && !state.listErrors.length}<li class="muted">
+							Для этой реплики пока нет дублей.
+						</li>{/if}
+				{/each}
+			</ul>
+		</div>
+	{/key}
 	{#if state.total > 20 || state.offset > 0}
 		<nav class="pagination" aria-label="Страницы дублей">
 			<button
@@ -173,6 +179,69 @@
 </section>
 
 <style>
+	.takes {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-height: 0;
+		padding: 0;
+		overflow: hidden;
+		container-type: inline-size;
+	}
+
+	.take-scroll {
+		flex: 1;
+		min-height: 0;
+		padding: 0 1.125rem 1rem;
+		overflow: auto;
+		overscroll-behavior: contain;
+	}
+
+	.pagination {
+		justify-content: space-between;
+		padding: 0.5rem 1rem;
+		border-top: 1px solid var(--line);
+	}
+
+	h2 {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.625rem;
+		white-space: nowrap;
+	}
+
+	.take-toolbar .row {
+		gap: 0.5rem;
+	}
+
+	.take-toolbar select,
+	.take-toolbar .icon-button {
+		min-height: 2.25rem;
+		padding-block: 0.375rem;
+		font-size: 0.9rem;
+	}
+
+	.take-toolbar .icon-button {
+		width: 2.25rem;
+	}
+
+	.take-identity {
+		display: grid;
+		gap: 0.375rem;
+		min-width: 0;
+	}
+
+	.check-label {
+		width: fit-content;
+		font-size: 0.9375rem;
+		cursor: pointer;
+	}
+
+	.chosen .check-label {
+		color: var(--green-hover);
+		font-weight: 600;
+	}
+
 	.take-list {
 		gap: 0.625rem;
 	}
@@ -180,9 +249,9 @@
 	.take-item {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		gap: 0.625rem;
+		gap: 0.375rem;
 		min-width: 0;
-		padding: 0.875rem;
+		padding: 0.75rem 0.875rem;
 		border: 1px solid var(--line);
 		border-radius: 0.625rem;
 	}
@@ -204,7 +273,7 @@
 
 	.take-details {
 		gap: 8px;
-		margin-bottom: 6px;
+		font-size: 0.875rem;
 	}
 
 	.reversed {
@@ -217,9 +286,10 @@
 
 	.take-toolbar {
 		justify-content: space-between;
+		padding: 0.875rem 1.125rem;
 	}
 
-	@media (width > 1230px) {
+	@container (width > 42rem) {
 		.take-item {
 			grid-template-columns: minmax(0, 1fr) minmax(16rem, 1.2fr);
 			grid-template-areas: 'name audio' 'selection audio';

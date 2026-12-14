@@ -1,158 +1,354 @@
 <script lang="ts">
-	import { Tick02Icon } from '@hugeicons/core-free-icons';
+	import { tick } from 'svelte';
+	import {
+		ArrowLeft01Icon,
+		ArrowRight01Icon,
+		Search01Icon,
+		Tick02Icon
+	} from '@hugeicons/core-free-icons';
 	import Icon from '#lib/components/layout/Icon.svelte';
 	import type { StudioPageState } from '../studio-page-state.svelte';
 
-	interface Props {
-		state: StudioPageState;
+	let { state: studio }: { state: StudioPageState } = $props();
+	let query = $state('');
+	let search = $state<HTMLInputElement>();
+	const term = $derived(query.trim().toLocaleLowerCase('ru').replace(/^№\s*/, ''));
+	const recorded = $derived(new Set(studio.recordedFragments));
+	const lines = $derived(
+		studio.lines.map((line, index) => ({
+			...line,
+			number: index + 1,
+			searchText: (line.text + ' ' + line.segment).toLocaleLowerCase('ru')
+		}))
+	);
+	const matches = $derived(
+		lines.filter((line) => {
+			if (
+				studio.onlyUnvoiced &&
+				studio.picked[line.id] &&
+				line.id !== studio.retainedFragment
+			)
+				return false;
+			return !term || String(line.number) === term || line.searchText.includes(term);
+		})
+	);
+	async function openSearch() {
+		studio.collapsed = false;
+		await tick();
+		search?.focus();
 	}
-
-	let { state }: Props = $props();
 </script>
 
-<section class="panel fragments" aria-labelledby="fragments-heading">
-	<div class="fragment-heading">
-		<h2 id="fragments-heading">Реплики</h2>
-		<span class="muted">{state.lines.length}</span>
-	</div>
-	{#if state.lines.length}
-		<div class="field fragment-select">
-			<label for="studio-fragment">Реплика</label>
-			<select
-				id="studio-fragment"
-				value={state.fragmentId}
-				disabled={state.mode !== 'idle'}
-				onchange={(event) => state.selectFragment(event.currentTarget.value)}
+<section class="panel fragments" class:collapsed={studio.collapsed} aria-label="Реплики">
+	<div class="tools">
+		<div class="fragment-heading">
+			{#if !studio.collapsed}
+				<h2><span>Реплики</span> <span class="badge">{matches.length}</span></h2>
+			{/if}
+			<button
+				type="button"
+				class="toggle"
+				aria-label={studio.collapsed ? 'Развернуть реплики' : 'Свернуть реплики'}
+				aria-expanded={!studio.collapsed}
+				title={studio.collapsed ? 'Развернуть реплики' : 'Свернуть реплики'}
+				onclick={() => (studio.collapsed = !studio.collapsed)}
 			>
-				{#each state.lines as line, index (line.id)}
-					<option value={line.id}>
-						{index + 1}. {line.segment} · {line.text.slice(0, 66)}{line.text.length > 66
-							? '…'
-							: ''}
-					</option>
-				{/each}
-			</select>
+				<Icon icon={studio.collapsed ? ArrowLeft01Icon : ArrowRight01Icon} size={18} />
+			</button>
 		</div>
-		<ol class="fragment-list">
-			{#each state.lines as line, index (line.id)}
-				<li>
-					<button
-						type="button"
-						aria-pressed={line.id === state.fragmentId}
-						disabled={state.mode !== 'idle'}
-						onclick={() => state.selectFragment(line.id)}
-					>
-						<span class="fragment-number">{index + 1}</span>
-						<span class="fragment-description">
-							<span class="fragment-text">{line.text}</span>
-							<span class="fragment-segment">{line.segment}</span>
+		{#if studio.collapsed}
+			<button
+				type="button"
+				class="toggle"
+				class:filtered={!!term}
+				title="Поиск и фильтры"
+				aria-label="Поиск и фильтры"
+				onclick={openSearch}
+			>
+				<Icon icon={Search01Icon} size={17} />
+			</button>
+		{:else}
+			<label class="search">
+				<Icon icon={Search01Icon} size={17} />
+				<input
+					type="search"
+					placeholder="Поиск по репликам"
+					aria-label="Поиск по тексту, номеру и сегменту"
+					bind:value={query}
+					bind:this={search}
+				/>
+			</label>
+		{/if}
+		<label class="check-label" title={studio.collapsed ? 'Только неозвученные' : undefined}>
+			<input
+				type="checkbox"
+				checked={studio.onlyUnvoiced}
+				onchange={(event) => studio.setUnvoiced(event.currentTarget.checked)}
+			/>
+			<span class:sr-only={studio.collapsed}>Только неозвученные</span>
+		</label>
+	</div>
+	<ol class="fragment-list">
+		{#each matches as line (line.id)}
+			{@const selected = !!studio.picked[line.id]}
+			{@const status = selected
+				? 'Дубль выбран'
+				: recorded.has(line.id)
+					? 'Есть дубли без выбора'
+					: 'Нет дублей'}
+			<li>
+				<button
+					type="button"
+					class="line"
+					aria-pressed={line.id === studio.fragmentId}
+					disabled={studio.mode !== 'idle' || !!studio.busyTakeId}
+					title={studio.collapsed
+						? line.text + ' · ' + line.segment + ' · ' + status
+						: status}
+					aria-label={'Реплика ' +
+						line.number +
+						'. ' +
+						line.text +
+						'. ' +
+						line.segment +
+						'. ' +
+						status}
+					onclick={() => studio.selectFragment(line.id)}
+				>
+					<span class="fragment-number">{line.number}</span>
+					{#if !studio.collapsed}
+						<span class="description">
+							<span class="text">{line.text}</span>
+							<span class="segment">{line.segment}</span>
 						</span>
-						{#if state.picked[line.id]}
-							<span class="selected">
-								<Icon icon={Tick02Icon} size={16} /><span class="sr-only">
-									Дубль выбран
-								</span>
-							</span>
-						{/if}
-					</button>
-				</li>
-			{/each}
-		</ol>
-	{:else}
-		<p class="muted fragment-select">У этой роли нет реплик.</p>
-	{/if}
+					{/if}
+					{#if selected}
+						<span class="indicator">
+							<Icon icon={Tick02Icon} size={15} strokeWidth={2.5} />
+						</span>
+					{:else if recorded.has(line.id)}
+						<span class="indicator dot"></span>
+					{/if}
+				</button>
+			</li>
+		{:else}
+			<li class="empty muted" title="Нет совпадений">
+				{studio.collapsed
+					? '—'
+					: term
+						? 'Совпадений нет'
+						: studio.onlyUnvoiced
+							? 'Для всех реплик выбраны дубли'
+							: 'У этой роли нет реплик'}
+			</li>
+		{/each}
+	</ol>
 </section>
 
 <style>
 	.fragments {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
 		padding: 0;
 		overflow: hidden;
+	}
+
+	.tools {
+		display: grid;
+		flex: none;
+		grid-template-rows: 2.25rem calc(2.5rem + 2px) 1.75rem;
+		align-items: center;
+		gap: 0.625rem;
+		padding: 0.875rem 1rem;
+		border-bottom: 1px solid var(--line);
 	}
 
 	.fragment-heading {
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		gap: 0.75rem;
-		padding: 1.25rem 1.375rem;
+		gap: 0.5rem;
 	}
 
-	.fragment-select {
-		padding: 0 1.375rem 1.25rem;
+	h2 {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		gap: 0.5rem;
+		overflow-wrap: normal;
+		white-space: nowrap;
 	}
 
-	.fragment-list {
+	.toggle {
 		display: grid;
-		max-height: 43rem;
+		flex: none;
+		place-items: center;
+		width: 2.25rem;
+		height: 2.25rem;
 		padding: 0;
-		margin: 0;
-		overflow: auto;
-		list-style: none;
-	}
-
-	button {
-		display: flex;
-		align-items: start;
-		gap: 0.75rem;
-		width: 100%;
-		padding: 1rem 1.125rem;
-		border-top: 1px solid var(--line);
+		border-radius: 0.5rem;
 		color: #526459;
-		text-align: left;
 	}
 
-	button:focus-visible {
-		outline-offset: -3px;
-	}
-
-	button:hover:not(:disabled),
-	button[aria-pressed='true'] {
+	.toggle:hover,
+	.filtered {
 		background: var(--pale);
 		color: var(--green-hover);
 	}
 
-	.fragment-number,
-	.fragment-segment {
+	.search {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-width: 0;
+		padding-inline: 0.75rem;
+		border: 1px solid #dce2df;
+		border-radius: 0.625rem;
 		color: var(--muted);
-		font-size: 0.8125rem;
+	}
+
+	.search:focus-within {
+		border-color: var(--green);
+		box-shadow: 0 0 0 1px var(--green);
+	}
+
+	.search input {
+		width: 100%;
+		min-height: 2.5rem;
+		padding: 0;
+		border: 0;
+		outline: none;
+		font-size: 0.9375rem;
+	}
+
+	.check-label {
+		min-height: 1.75rem;
+		font-size: 0.9375rem;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.check-label input {
+		margin: 0;
+	}
+
+	.fragment-list {
+		flex: 1;
+		padding: 0;
+		margin: 0;
+		overflow: auto;
+		overscroll-behavior: contain;
+		list-style: none;
+		scrollbar-width: thin;
+	}
+
+	.line {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		width: 100%;
+		height: 5.5rem;
+		padding: 0 1rem;
+		border-bottom: 1px solid var(--line);
+		color: #48574e;
+		text-align: left;
+	}
+
+	.line:focus-visible {
+		outline-offset: -3px;
+	}
+
+	.line:hover:not(:disabled) {
+		background: #f7f9f7;
+	}
+
+	.line[aria-pressed='true'] {
+		background: var(--pale);
+		color: var(--green-hover);
+		box-shadow: inset 3px 0 var(--green);
 	}
 
 	.fragment-number {
-		margin-top: 0.125rem;
+		display: grid;
+		place-items: center;
+		min-width: 1.75rem;
+		height: 1.75rem;
+		padding-inline: 0.25rem;
+		border-radius: 0.5rem;
+		background: #f0f3f1;
+		color: var(--muted);
+		font-size: 0.875rem;
+		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}
 
-	.fragment-description {
+	.line[aria-pressed='true'] .fragment-number {
+		background: var(--green);
+		color: white;
+	}
+
+	.description {
 		display: grid;
 		flex: 1;
 		gap: 0.375rem;
 		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
-	.fragment-text {
+	.text {
 		display: -webkit-box;
 		overflow: hidden;
 		font-size: 0.9375rem;
 		line-height: 1.5;
-		overflow-wrap: anywhere;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
 	}
 
-	.selected {
+	.segment {
+		overflow: hidden;
+		color: var(--muted);
+		font-size: 0.8125rem;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.indicator {
+		display: grid;
+		place-items: center;
+		width: 1rem;
+		height: 1rem;
 		color: var(--green);
 	}
 
-	@media (width > 975px) {
-		div.fragment-select {
-			display: none;
-		}
+	.dot::before {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: #929c98;
+		content: '';
 	}
 
-	@media (width <= 975px) {
-		.fragment-list {
-			display: none;
-		}
+	.empty {
+		padding: 1rem;
+		text-align: center;
+	}
+
+	.collapsed .tools {
+		justify-items: center;
+		padding-inline: 0;
+	}
+
+	.collapsed .line {
+		justify-content: center;
+		padding-inline: 0;
+	}
+
+	.collapsed .indicator {
+		position: absolute;
+		top: 0.375rem;
+		right: 0.125rem;
 	}
 </style>

@@ -15,9 +15,10 @@
 	import Icon from '#lib/components/layout/Icon.svelte';
 	import Feedback from '#lib/components/_c_shared/Feedback.svelte';
 	import AudioFormatSelect from '#lib/components/_c_shared/AudioFormatSelect.svelte';
-	import StatusBadge from '#lib/components/_c_shared/StatusBadge.svelte';
+	import StudioDivider from './StudioDivider.svelte';
+	import StudioPublication from './StudioPublication.svelte';
 	import type { ApiResult } from '#lib/ts/errors/err.ts';
-	import type { Content, Page, Take } from '#lib/ts/work/contracts.ts';
+	import type { Content, TakePage } from '#lib/ts/work/contracts.ts';
 	import { StudioPageState } from '../studio-page-state.svelte';
 	import StudioTakes from './StudioTakes.svelte';
 	import StudioFragments from './StudioFragments.svelte';
@@ -31,11 +32,15 @@
 		content: Content;
 		roleId: string;
 		userId: string;
-		takes: ApiResult<Page<Take>>;
+		takes: ApiResult<TakePage>;
 	} = $props();
 	const state = untrack(() => new StudioPageState(roleId, userId, content, takes));
+	const sources = [
+		{ value: 'microphone', label: 'Микрофон', icon: Mic01Icon },
+		{ value: 'file', label: 'Файл', icon: Upload01Icon }
+	] as const;
 	const publicationBusy = $derived(state.isPublishing || state.busyTakeId !== null);
-	const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+	const formatNumber = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 	const interval = useInterval(2500, { immediate: false, callback: () => void state.poll() });
 
 	onMount(() => {
@@ -53,24 +58,26 @@
 	}
 </script>
 
-<div class="stack">
-	<a class="back" href={resolve('/(public)/works/[workId]', { workId: content.workId })}>
-		<Icon icon={ArrowLeft01Icon} size={17} /> К произведению
-	</a>
-	<div class="page-heading studio-heading">
-		<div>
+<div class="studio">
+	<header class="studio-heading">
+		<div class="heading-title">
+			<a class="back" href={resolve('/(public)/works/[workId]', { workId: content.workId })}>
+				<Icon icon={ArrowLeft01Icon} size={17} />
+				{content.title}
+			</a>
+
 			<h1>Студия записи</h1>
-			<p class="muted">{content.title}</p>
 		</div>
 		<a
-			class="button secondary"
+			class="button secondary assemble"
+			aria-label="Собрать озвучку"
 			href={resolve('/(app)/works/[workId]/assemble', { workId: content.workId })}
 		>
-			<Icon icon={HeadphonesIcon} size={18} /> Собрать озвучку
+			<Icon icon={HeadphonesIcon} size={18} /> <span>Собрать озвучку</span>
 		</a>
-	</div>
+	</header>
 	<div class="panel recording-top">
-		<div class="field">
+		<div class="field role">
 			<label for="studio-role">Роль</label>
 			<select
 				id="studio-role"
@@ -108,50 +115,59 @@
 				<span style:width={state.progress + '%'}></span>
 			</div>
 		</div>
-		<a class="button secondary" href="#publication-heading">К публикации</a>
+		<StudioPublication {state} />
 	</div>
-	<div class="recording-layout">
-		<StudioFragments {state} />
-		<div class="stack recording-main">
-			<section class="panel stack" aria-labelledby="record-heading">
-				<h2 id="record-heading">Новый дубль</h2>
-				{#if !state.lines.length}
+	<div
+		class="recording-layout"
+		class:collapsed={state.collapsed}
+		style:--sidebar-size={state.sidebarWidth + '%'}
+	>
+		<div class="recording-main" style:--recorder-size={state.recorderHeight + '%'}>
+			<section
+				class="panel recorder"
+				class:has-errors={state.mediaErrors.length > 0}
+				aria-labelledby="record-heading"
+			>
+				<div class="row take-toolbar">
+					<h2 id="record-heading">Новый дубль</h2>
+					{#if state.active}
+						<fieldset class="source-switch" disabled={state.mode !== 'idle'}>
+							<legend class="sr-only">Источник аудио</legend>
+							{#each sources as source (source.value)}
+								<label>
+									<input
+										type="radio"
+										class="sr-only"
+										name="source"
+										value={source.value}
+										checked={state.source === source.value}
+										onchange={() => state.setSource(source.value)}
+									/>
+									<span>
+										<Icon icon={source.icon} size={17} />{source.label}
+									</span>
+								</label>
+							{/each}
+						</fieldset>
+					{/if}
+				</div>
+				{#if !state.active}
 					<p class="muted">У этой роли нет реплик.</p>
 				{:else}
-					{#if state.active}
-						<blockquote class="quote">{state.active.text}</blockquote>
-						<p class="muted">
-							Допустимая длительность · {formatNumber.format(
-								state.range.minSeconds
-							)}–{formatNumber.format(state.range.maxSeconds)} сек.
-						</p>
-					{/if}
-					<div class="row" role="group" aria-label="Источник аудио">
-						<button
-							type="button"
-							class="button"
-							class:secondary={state.source !== 'microphone'}
-							aria-pressed={state.source === 'microphone'}
-							disabled={state.mode !== 'idle'}
-							onclick={() => state.setSource('microphone')}
-						>
-							<Icon icon={Mic01Icon} size={18} /> Микрофон
-						</button>
-						<button
-							type="button"
-							class="button"
-							class:secondary={state.source !== 'file'}
-							aria-pressed={state.source === 'file'}
-							disabled={state.mode !== 'idle'}
-							onclick={() => state.setSource('file')}
-						>
-							<Icon icon={Upload01Icon} size={18} /> Загрузить файл
-						</button>
+					<div class="script">
+						<div class="row take-toolbar">
+							<strong>Реплика {state.activeIndex + 1} из {state.lines.length}</strong>
+							<span>
+								{formatNumber.format(state.range.minSeconds)}–{formatNumber.format(
+									state.range.maxSeconds
+								)} сек.
+							</span>
+						</div>
+						{#key state.fragmentId}<blockquote>{state.active.text}</blockquote>{/key}
 					</div>
-
 					<form class="stack" method="post" onsubmit={save}>
-						{#if state.source === 'microphone'}
-							<div class="row">
+						<div class="row capture">
+							{#if state.source === 'microphone'}
 								{#if state.mode === 'recording' || state.mode === 'stopping'}
 									<button
 										type="button"
@@ -161,35 +177,42 @@
 									>
 										<Icon icon={StopIcon} size={18} /> Остановить
 									</button>
-									<span class="recording-time">
-										{formatNumber.format(state.elapsed)} сек.
+									<span class="recording-time" role="timer">
+										{state.elapsed.toFixed(1).replace('.', ',')} / {formatNumber.format(
+											state.range.maxSeconds
+										)} сек.
 									</span>
+									<progress
+										aria-label="Длительность записи"
+										value={state.elapsed}
+										max={state.range.maxSeconds}
+									></progress>
 								{:else}
 									<button
 										type="button"
-										class="button secondary"
+										class="button"
+										class:secondary={!!state.previewUrl}
 										disabled={state.mode !== 'idle'}
 										onclick={() => state.startRecording()}
 									>
-										<Icon icon={Mic01Icon} size={18} />
+										<span class="record-dot"></span>
 										{state.mode === 'requesting'
 											? 'Подключаем микрофон…'
 											: state.previewUrl
 												? 'Перезаписать'
 												: 'Начать запись'}
 									</button>
+									{#if !state.previewUrl}<span class="muted">
+											Автостоп через {formatNumber.format(
+												state.range.maxSeconds
+											)} сек.
+										</span>{/if}
 								{/if}
-							</div>
-							<p class="muted">
-								Запись остановится автоматически при достижении верхней границы.
-							</p>
-						{:else}
-							<div class="field">
-								<label for="studio-upload">Аудиофайл</label>
+							{:else}
 								<input
 									id="studio-upload"
-									class="file-picker"
 									type="file"
+									class="sr-only"
 									accept=".wav,.mp3,.ogg,.oga,.webm,audio/wav,audio/mpeg,audio/ogg,audio/webm"
 									disabled={state.mode !== 'idle'}
 									onchange={(event) => {
@@ -197,31 +220,46 @@
 										event.currentTarget.value = '';
 									}}
 								/>
-								<span class="muted">WAV, MP3, OGG или WebM, до 100 МБ</span>
-							</div>
-						{/if}
-						<Feedback errs={state.mediaErrors} field="file" />
-						{#if state.previewUrl}
-							<div class="row">
-								<audio
+								<label
+									for="studio-upload"
+									class="button"
+									class:secondary={!!state.previewUrl}
+								>
+									<Icon icon={Upload01Icon} size={18} />{state.previewUrl
+										? 'Заменить файл'
+										: 'Выбрать файл'}
+								</label>
+								{#if !state.previewUrl}<span class="muted">
+										WAV, MP3, OGG или WebM · до 100 МБ
+									</span>{/if}
+							{/if}
+							{#if state.previewUrl}<audio
 									controls
 									src={state.previewUrl}
 									aria-label="Прослушать новый дубль"
 								></audio>
 								<button
 									type="button"
-									class="button secondary"
+									class="icon-button"
+									aria-label="Убрать аудио"
+									title="Убрать аудио"
 									disabled={state.mode !== 'idle'}
 									onclick={() => state.discard()}
 								>
-									<Icon icon={Cancel01Icon} size={18} /> Убрать аудио
-								</button>
-							</div>
+									<Icon icon={Cancel01Icon} size={18} />
+								</button>{/if}
+						</div>
+						<Feedback errs={state.mediaErrors} field="file" />
+						{#if state.previewUrl}
 							<div class="take-fields">
 								<div class="field">
 									<label for="studio-name">Название дубля</label><input
 										id="studio-name"
-										required
+										placeholder={state.defaultName}
+										onfocus={(event) => {
+											if (state.name === state.defaultName)
+												event.currentTarget.select();
+										}}
 										maxlength="80"
 										disabled={state.mode !== 'idle'}
 										bind:value={state.name}
@@ -229,17 +267,15 @@
 								</div>
 								<div class="field">
 									<label>
-										Формат записи <AudioFormatSelect
+										Формат <AudioFormatSelect
 											bind:value={state.format}
 											disabled={state.mode !== 'idle'}
 										/>
 									</label><Feedback errs={state.mediaErrors} field="format" />
 								</div>
-							</div>
-							<div>
 								<button
 									class="button"
-									disabled={state.mode !== 'idle' || state.isPublishing}
+									disabled={state.mode !== 'idle' || state.selectionBusy}
 								>
 									{state.mode === 'saving' ? 'Сохраняем…' : 'Сохранить дубль'}
 								</button>
@@ -254,85 +290,79 @@
 				{/if}
 			</section>
 
+			<StudioDivider
+				label="Высота блока записи"
+				bind:value={state.recorderHeight}
+				initial={55}
+				min={30}
+				max={78}
+			/>
 			<StudioTakes {state} />
-
-			<section class="panel stack" aria-labelledby="publication-heading">
-				<div class="row take-toolbar">
-					<h2 id="publication-heading">Публикация роли</h2>
-					{#if state.operationStatus}<StatusBadge status={state.operationStatus} />{/if}
-				</div>
-
-				<p class="muted">Выберите по одному дублю на каждую реплику роли.</p>
-				{#if state.selectedCount}
-					<details open={state.lines.length <= 5}>
-						<summary>Выбранные дубли</summary>
-						<ul class="list pick-list">
-							{#each state.lines as line, i (line.id)}
-								{@const chosen = state.picked[line.id]}
-								{#if chosen}
-									<li class="row take-toolbar">
-										<span>
-											<span class="muted">
-												Реплика {i + 1} ·
-											</span>{chosen.name}
-										</span><button
-											class="icon-button"
-											type="button"
-											disabled={state.isPublishing}
-											aria-label={'Снять выбор для реплики ' + (i + 1)}
-											title="Снять выбор"
-											onclick={() => state.deselectTake(line.id)}
-										>
-											<Icon icon={Cancel01Icon} size={16} />
-										</button>
-									</li>
-								{/if}
-							{/each}
-						</ul>
-					</details>
-				{/if}
-				<label class="check-label">
-					<input
-						type="checkbox"
-						bind:checked={state.deleteSelected}
-						disabled={state.isPublishing}
-					/> Удалить выбранные дубли после публикации
-				</label>
-				<Feedback errs={state.operationErrors} />
-				{#if state.operationStatus === 'Succeeded'}<p class="notice" role="status">
-						Роль опубликована и доступна для сборки озвучки.
-					</p>{/if}
-				{#if state.operationStatus === 'Pending'}<p role="status" class="muted">
-						Готовим копии выбранных дублей. Статус обновится автоматически.
-					</p>{/if}
-				<div>
-					<button
-						type="button"
-						class="button"
-						disabled={publicationBusy ||
-							state.mode === 'saving' ||
-							state.selectedCount === 0 ||
-							state.selectedCount !== state.lines.length}
-						onclick={() => state.publish()}
-					>
-						{state.isPublishing ? 'Публикуем…' : 'Опубликовать роль'}
-					</button>
-				</div>
-			</section>
 		</div>
+		{#if !state.collapsed}
+			<StudioDivider
+				vertical
+				label="Ширина панели реплик"
+				bind:value={state.sidebarWidth}
+				initial={28}
+				min={18}
+				max={42}
+			/>
+		{:else}
+			<div></div>
+		{/if}
+		<StudioFragments {state} />
 	</div>
 </div>
 
 <style>
-	.studio-heading {
-		margin-bottom: 0;
+	.studio {
+		display: grid;
+		gap: clamp(0.625rem, 1.6vh, 1.125rem);
+		min-width: 0;
+		height: 100%;
+		grid-template-rows: auto auto minmax(0, 1fr);
+	}
+
+	.studio-heading,
+	.take-toolbar {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.heading-title {
+		min-width: 0;
+	}
+
+	.back {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	h1 {
+		font-size: 1.875rem;
+	}
+
+	.assemble {
+		flex: none;
 	}
 
 	.recording-top {
 		display: grid;
-		grid-template-columns: minmax(10rem, 1fr) minmax(13rem, 1.25fr) auto;
+		grid-template-columns: minmax(10rem, 1fr) minmax(14rem, 1.25fr) auto;
 		align-items: center;
 		gap: 1.5rem;
+		padding: 0.875rem 1.25rem;
+	}
+
+	.role {
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		gap: 0.875rem;
 	}
 
 	.progress-block {
@@ -342,31 +372,174 @@
 
 	.recording-layout {
 		display: grid;
-		grid-template-columns: minmax(14rem, 19.5rem) minmax(0, 1fr);
-		align-items: start;
-		gap: 1.75rem;
+		grid-template-columns: minmax(0, 1fr) 16px clamp(
+				16rem,
+				var(--sidebar-size),
+				max(16rem, 100% - 35rem)
+			);
+		min-height: 0;
+	}
+
+	.recording-layout:not(:has(button:active)) {
+		transition: grid-template-columns 180ms ease;
+	}
+
+	.recording-layout.collapsed {
+		grid-template-columns: minmax(0, 1fr) 16px 4.25rem;
 	}
 
 	.recording-main {
-		gap: 1.5rem;
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
 	}
 
-	.take-toolbar {
-		justify-content: space-between;
+	.recorder {
+		display: grid;
+		flex: none;
+		grid-template-rows: auto minmax(0, 1fr) auto;
+		gap: 0.875rem;
+		height: clamp(16rem, var(--recorder-size), max(16rem, 100% - 10rem));
+		padding: 1rem 1.25rem;
 	}
 
-	.quote {
-		min-height: 8.75rem;
-		padding: clamp(1rem, 3vw, 2rem);
+	.recorder:has(.take-fields) {
+		min-height: min(21.5rem, calc(100% - 8rem));
+	}
+
+	.recorder.has-errors {
+		min-height: min(25rem, calc(100% - 7rem));
+	}
+
+	form.stack {
+		gap: 0.625rem;
+	}
+
+	.source-switch {
+		display: grid;
+		grid-template-columns: repeat(2, 1fr);
+		gap: 0.25rem;
+		min-width: 0;
+		padding: 0.25rem;
 		margin: 0;
+		border: 1px solid #dce5df;
+		border-radius: 0.875rem;
+		background: #edf2ef;
+	}
+
+	.source-switch span {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 2.125rem;
+		padding: 0.375rem 1rem;
 		border-radius: 0.625rem;
-		background: #f7f9f5;
-		color: #4b5d50;
+		color: #53645a;
+		font-size: 0.9375rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.source-switch input:checked + span {
+		background: white;
+		color: var(--green-hover);
+		box-shadow: 0 1px 4px #1838242b;
+	}
+
+	.source-switch input:focus-visible + span {
+		outline: 2px solid var(--green);
+	}
+
+	.source-switch input:disabled + span {
+		cursor: default;
+	}
+
+	.source-switch input:disabled:not(:checked) + span {
+		opacity: 0.55;
+	}
+
+	.source-switch label:hover input:enabled + span {
+		color: var(--green-hover);
+	}
+
+	.script {
+		display: flex;
+		flex-direction: column;
+		gap: 0.625rem;
+		min-height: 0;
+		padding: 1rem 1.25rem;
+		border-radius: 0.75rem;
+		background: #f3f7f2;
+		color: #293f30;
+	}
+
+	.script .row {
+		gap: 0.5rem;
+		color: var(--green-hover);
+		font-size: 0.9375rem;
+		font-variant-numeric: tabular-nums;
+	}
+
+	blockquote {
+		flex: 1;
+		min-height: 0;
+		margin: 0;
+		overflow: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
 		font-family: Georgia, serif;
-		font-size: clamp(1.25rem, 2.25vw, 1.625rem);
-		line-height: 1.7;
+		font-size: clamp(1.375rem, 2.25vw, 1.75rem);
+		line-height: 1.5;
 		overflow-wrap: anywhere;
 		white-space: pre-wrap;
+	}
+
+	.capture {
+		gap: 0.75rem 1rem;
+		font-size: 0.9375rem;
+	}
+
+	.capture .button {
+		min-height: 2.75rem;
+		padding-inline: 1rem;
+	}
+
+	#studio-upload:focus-visible + label {
+		outline: 2px solid var(--green);
+		outline-offset: 4px;
+	}
+
+	#studio-upload:enabled + label {
+		cursor: pointer;
+	}
+
+	#studio-upload:disabled + label {
+		opacity: 0.48;
+	}
+
+	.record-dot {
+		width: 0.75rem;
+		height: 0.75rem;
+		border-radius: 50%;
+		background: currentcolor;
+	}
+
+	progress {
+		flex: 1;
+		min-width: 5rem;
+		accent-color: var(--red);
+	}
+
+	.capture audio {
+		flex: 1;
+		min-width: 10rem;
+		max-width: 100%;
+	}
+
+	.capture .icon-button {
+		flex: none;
 	}
 
 	.recording-time {
@@ -377,10 +550,9 @@
 
 	.take-fields {
 		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr);
-		align-items: start;
-		gap: 16px;
-		max-width: 690px;
+		grid-template-columns: minmax(0, 1fr) 7rem auto;
+		align-items: end;
+		gap: 0.875rem;
 	}
 
 	.readiness {
@@ -398,48 +570,39 @@
 		transition: width 180ms ease-out;
 	}
 
-	.pick-list {
-		margin-top: 8px;
-	}
-
-	summary {
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	@media (width <= 1150px) {
-		.recording-layout {
-			grid-template-columns: minmax(12rem, 15.75rem) minmax(0, 1fr);
-			gap: 1.125rem;
+	@media (height <= 760px) {
+		.studio-heading {
+			gap: 0.5rem;
 		}
-	}
 
-	@media (width <= 975px) {
-		.recording-layout {
-			grid-template-columns: minmax(0, 1fr);
+		.heading-title {
+			display: flex;
+			align-items: center;
+			gap: 1rem;
 		}
-	}
 
-	@media (width <= 650px) {
+		h1 {
+			order: -1;
+			flex: none;
+			font-size: 1.5rem;
+		}
+
 		.recording-top {
-			grid-template-columns: minmax(0, 1fr);
-			gap: 1.125rem;
+			padding-block: 0.5rem;
 		}
 
-		.recording-top .button {
-			justify-self: start;
+		.recorder {
+			gap: 0.625rem;
+			padding: 0.75rem 1rem;
 		}
-	}
 
-	@media (width <= 480px) {
-		.take-fields {
-			grid-template-columns: 1fr;
+		.script {
+			gap: 0.375rem;
+			padding: 0.75rem 1rem;
 		}
-	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.readiness span {
-			transition: none;
+		blockquote {
+			font-size: 1.375rem;
 		}
 	}
 </style>

@@ -34,6 +34,12 @@ export type Content = {
 	roles: { id: string; name: string }[];
 	segments: { id: string; title: string; fragments: Fragment[] }[];
 };
+export type SelectedTake = Pick<Take, 'id' | 'fragmentId' | 'name'>;
+export type TakePage = Page<Take> & {
+	nextNumber: number;
+	recordedFragments: string[];
+	selections: SelectedTake[];
+};
 export type Take = {
 	id: string;
 	fragmentId: string;

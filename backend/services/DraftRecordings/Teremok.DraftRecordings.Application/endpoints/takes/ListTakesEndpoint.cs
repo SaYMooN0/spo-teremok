@@ -14,7 +14,8 @@ public static class ListTakesEndpoint
             .RequireAuthorization().WithName("DraftRecordings.ListTakes");
     }
 
-    private static async Task<IResult> Handle(Guid roleId, HttpContext http, IDraftsRepository repository, CancellationToken ct) {
+    private static async Task<IResult> Handle(
+        Guid roleId, Guid? fragmentId, HttpContext http, IDraftsRepository repository, CancellationToken ct) {
         var query = http.Request.Query;
         var sort = query["sort"].ToString() switch {
             "" or "date" => TakeSort.Date,
@@ -27,6 +28,9 @@ public static class ListTakesEndpoint
         var offset = query.TryGetValue("offset", out var rawOffset) ? Number(rawOffset.ToString()) : 0;
         Err? errors = null;
         if (roleId == Guid.Empty) { Add(new Err("validation.id", ErrCategory.Validation, "roleId")); }
+        if (fragmentId == Guid.Empty || query["fragmentId"].Count > 1) {
+            Add(new Err("validation.id", ErrCategory.Validation, "fragmentId"));
+        }
         if (sort is null || query["sort"].Count > 1) { Add(new Err("validation.sort", ErrCategory.Validation, "sort")); }
         if (direction is not ("" or "asc" or "desc") || query["direction"].Count > 1) {
             Add(new Err("validation.sort", ErrCategory.Validation, "direction"));
@@ -36,8 +40,11 @@ public static class ListTakesEndpoint
         if (errors is not null) { return errors.ToHttpResult(http); }
 
         var owner = UserId.Create(http.User.UserId()).AsSuccess();
-        var page = await repository.List(owner, roleId, sort!.Value, direction != "asc", limit, offset, ct);
-        return Results.Ok(new { Items = page.Items.Select(TakeResponse.From), page.Total });
+        var page = await repository.List(owner, roleId, fragmentId, sort!.Value, direction != "asc", limit, offset, ct);
+        return Results.Ok(new {
+            Items = page.Items.Select(TakeResponse.From), page.Total, page.NextNumber,
+            page.RecordedFragments, page.Selections
+        });
 
         void Add(Err error) => errors = errors is null ? error : errors.WithNext(error);
     }

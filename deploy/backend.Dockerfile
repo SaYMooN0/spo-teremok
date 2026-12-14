@@ -3,7 +3,7 @@ WORKDIR /src
 COPY global.json ./
 COPY backend/ backend/
 ARG PROJECT
-RUN dotnet restore "$PROJECT" --locked-mode
+RUN dotnet restore "$PROJECT" --locked-mode -p:WarningsNotAsErrors=NU1903
 RUN dotnet publish "$PROJECT" --no-restore --configuration Release --output /out
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0

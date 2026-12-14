@@ -103,7 +103,6 @@
 			>
 				<Icon icon={Edit02Icon} size={17} />
 			</button>
-			<span></span>
 		{/if}
 	</div>
 	{#if errs.length}<Feedback {errs} />{/if}
@@ -119,14 +118,27 @@
 		grid-template-columns: minmax(0, 1fr) auto auto;
 		align-items: center;
 		gap: 0.375rem;
-		min-height: 2.875rem;
+		min-height: 32px;
+	}
+
+	.icon-button {
+		width: 28px;
+		min-height: 28px;
+		border-radius: 0.4375rem;
+	}
+
+	.take-name:has(.name-text) {
+		grid-template-columns: minmax(0, max-content) auto;
+		justify-content: start;
 	}
 
 	input,
 	.name-text {
 		width: 100%;
 		min-width: 0;
-		padding: 8px;
+		height: 32px;
+		min-height: 32px;
+		padding: 0.375rem 0.5rem;
 		overflow: hidden;
 		border: 1px solid transparent;
 		text-overflow: ellipsis;
@@ -137,7 +149,14 @@
 		border-color: var(--line);
 	}
 
+	input:focus-visible {
+		border-color: var(--green);
+		outline-offset: -2px;
+	}
+
 	.name-text {
+		padding-inline: 0;
+		font-size: 1.0625rem;
 		font-weight: 600;
 	}
 </style>

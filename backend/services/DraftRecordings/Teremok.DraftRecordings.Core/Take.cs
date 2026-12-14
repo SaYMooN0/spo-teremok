@@ -8,4 +8,8 @@ public sealed record Take(
 
 public enum TakeSort { Date, Duration, Name }
 
-public sealed record TakePage(IReadOnlyList<Take> Items, long Total);
+public sealed record SelectedTake(Guid Id, Guid FragmentId, string Name);
+
+public sealed record TakePage(
+    IReadOnlyList<Take> Items, long Total, long NextNumber,
+    IReadOnlyList<Guid> RecordedFragments, IReadOnlyList<SelectedTake> Selections);

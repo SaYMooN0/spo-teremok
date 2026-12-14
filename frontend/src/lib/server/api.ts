@@ -52,7 +52,8 @@ const routes: [Service, string, string][] = [
 	['DRAFTS', 'GET', `roles/${guid}/takes|takes/${guid}/audio|publication-operations/${guid}`],
 	['DRAFTS', 'POST', `fragments/${guid}/takes|roles/${guid}/publications`],
 	['DRAFTS', 'PATCH', `takes/${guid}`],
-	['DRAFTS', 'DELETE', `takes/${guid}`],
+	['DRAFTS', 'PUT', `takes/${guid}/selection`],
+	['DRAFTS', 'DELETE', `takes/${guid}(?:/selection)?`],
 	[
 		'RECORDINGS',
 		'GET',
