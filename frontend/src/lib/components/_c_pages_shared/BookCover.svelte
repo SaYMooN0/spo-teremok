@@ -27,6 +27,7 @@
 <div
 	class="book-cover"
 	class:large
+	class:long={title.length > 16}
 	style:--cover={palette[0]}
 	style:--ink={palette[1]}
 	style:--title-size={titleSize}
@@ -94,7 +95,8 @@
 		font-size: clamp(0.75rem, 14cqi, var(--title-size));
 		line-height: 1.2;
 		text-align: center;
-		hyphens: auto;
+		text-wrap: balance;
+		hyphens: manual;
 		overflow-wrap: anywhere;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 3;
@@ -117,6 +119,10 @@
 
 	.large .cover-title {
 		font-size: clamp(1rem, 17cqi, 2.125rem);
+	}
+
+	.long .cover-title {
+		font-size: clamp(0.75rem, 11cqi, var(--title-size));
 	}
 
 	.large .cover-author {
