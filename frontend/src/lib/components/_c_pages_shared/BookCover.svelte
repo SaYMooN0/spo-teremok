@@ -38,7 +38,7 @@
 		<div class="cover-emblem">
 			<Icon icon={BookOpen01Icon} size={large ? 43 : 30} strokeWidth={1} />
 		</div>
-		<span class="cover-caption">Произведение для озвучивания</span>
+		<span class="cover-caption">Теремок</span>
 	</div>
 	<div class="book-spine"></div>
 </div>

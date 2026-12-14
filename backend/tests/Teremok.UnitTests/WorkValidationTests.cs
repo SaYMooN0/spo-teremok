@@ -63,6 +63,10 @@ public sealed class WorkValidationTests
 
     [Theory]
     [InlineData("", 0)]
+    [InlineData("[Подходит к двери.] Коридорный! Коридорный! [Ответа нет.]", 2)]
+    [InlineData("Да[смеётся]нет", 2)]
+    [InlineData("[Тишина.]", 0)]
+    [InlineData("Открытая [скобка", 2)]
     [InlineData("… — 🎙️", 0)]
     [InlineData("Кто‑то l’esprit e\u0301tage Ⅷ 2026", 5)]
     [InlineData("слово--слово; 𐐀𐐁", 3)]

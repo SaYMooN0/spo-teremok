@@ -1,9 +1,9 @@
 {
 	"schemaVersion": 1,
-	"importKey": "teremok-demo",
+	"importKey": "teremok-folktale",
 	"title": "Теремок",
 	"author": "Народная сказка",
-	"description": "Пример JSON-импорта",
+	"description": "Лесные звери находят пустой домик и решают жить вместе.",
 	"roles": [
 		{
 			"key": "narrator",

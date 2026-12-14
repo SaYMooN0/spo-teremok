@@ -1,4 +1,4 @@
-import { SvelteURLSearchParams } from 'svelte/reactivity';
+import { SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 import {
 	apiRequest,
 	jsonRequest,
@@ -24,6 +24,7 @@ export class StudioPageState {
 	readonly lines;
 	private readonly request = new AbortController();
 	private readonly storageKey: string;
+	private readonly selectionKey: string;
 	private stream: MediaStream | undefined;
 	private recorder: MediaRecorder | undefined;
 	private stopTimer: ReturnType<typeof setTimeout> | undefined;
@@ -35,6 +36,7 @@ export class StudioPageState {
 
 	fragmentId = $state('');
 	picked = $state<Record<string, Take>>({});
+	restoring = $state(false);
 	mode = $state<MediaMode>('idle');
 	previewUrl = $state('');
 	source = $state<'microphone' | 'file'>('microphone');
@@ -58,6 +60,11 @@ export class StudioPageState {
 	operationStatus = $state<PublicationOperation['status'] | null>(null);
 
 	active = $derived.by(() => this.lines.find((line) => line.id === this.fragmentId));
+	lineIndex = $derived(this.active?.index ?? -1);
+	nextMissing = $derived.by(() => {
+		const missing = this.lines.filter((line) => !this.picked[line.id]);
+		return missing.find((line) => line.index > this.lineIndex) ?? missing[0];
+	});
 	range = $derived(recordingRange(this.active?.wordCount ?? 0));
 	selectedCount = $derived(Object.keys(this.picked).length);
 	progress = $derived.by(() =>
@@ -72,21 +79,33 @@ export class StudioPageState {
 		takes: ApiResult<Page<Take>>
 	) {
 		this.roleName = content.roles.find((role) => role.id === roleId)?.name ?? '';
-		this.lines = content.segments.flatMap((segment) =>
-			segment.fragments
-				.filter((fragment) => fragment.roleId === roleId)
-				.map((fragment) => ({ ...fragment, segment: segment.title }))
-		);
+		const speakers = Object.fromEntries(content.roles.map((role) => [role.id, role.name]));
+		this.lines = content.segments
+			.flatMap((segment) =>
+				segment.fragments.flatMap((fragment, i) => {
+					if (fragment.roleId !== roleId) return [];
+					const prev = segment.fragments[i - 1];
+					const cue = prev && { name: speakers[prev.roleId], text: prev.text };
+					return [{ ...fragment, segment: segment.title, cue }];
+				})
+			)
+			.map((line, index) => ({ ...line, index }));
 		this.fragmentId = this.lines[0]?.id ?? '';
 		this.storageKey = 'teremok:publication:' + userId + ':' + roleId;
+		this.selectionKey = 'teremok:takes:' + userId + ':' + roleId;
 		if (takes.isSuccess) {
 			this.takes = takes.data.items;
 			this.total = takes.data.total;
 		} else this.listErrors = takes.errs;
 	}
 
+	allowDiscard() {
+		return !this.previewUrl || window.confirm('Убрать несохранённый дубль?');
+	}
+
 	selectFragment(id: string) {
 		if (this.mode !== 'idle' || this.fragmentId === id) return;
+		if (!this.allowDiscard()) return;
 		this.discard();
 		this.fragmentId = id;
 		this.mediaErrors = [];
@@ -94,12 +113,14 @@ export class StudioPageState {
 
 	setSource(source: StudioPageState['source']) {
 		if (this.mode !== 'idle' || this.source === source) return;
+		if (!this.allowDiscard()) return;
 		this.discard();
 		this.source = source;
 		this.mediaErrors = [];
 	}
 
 	discard() {
+		this.name = '';
 		if (this.previewUrl) URL.revokeObjectURL(this.previewUrl);
 		this.previewUrl = '';
 		this.recorded = undefined;
@@ -113,9 +134,9 @@ export class StudioPageState {
 	}
 
 	chooseFile(file: File | undefined) {
+		if (!file || !this.allowDiscard()) return;
 		this.mediaErrors = [];
 		this.discard();
-		if (!file) return;
 		if (file.size > fileLimit) {
 			this.mediaErrors = [{ code: 'request.too_large', field: 'file' }];
 		} else this.prepare(file);
@@ -131,6 +152,7 @@ export class StudioPageState {
 
 	async startRecording() {
 		if (this.mode !== 'idle' || !this.fragmentId || this.request.signal.aborted) return;
+		if (!this.allowDiscard()) return;
 		this.discard();
 		this.mediaErrors = [];
 		if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder !== 'function') {
@@ -285,13 +307,69 @@ export class StudioPageState {
 		this.offset = offset;
 	}
 
+	private saveSelection() {
+		try {
+			const ids = Object.values(this.picked).map((take) => take.id);
+			if (ids.length) localStorage.setItem(this.selectionKey, JSON.stringify(ids));
+			else localStorage.removeItem(this.selectionKey);
+		} catch {
+			// Storage may be disabled. The current session still works.
+		}
+	}
+
+	async restoreSelection() {
+		if (this.listErrors.length) return;
+		let ids: unknown;
+		try {
+			ids = JSON.parse(localStorage.getItem(this.selectionKey) ?? 'null');
+		} catch {
+			return;
+		}
+		if (!Array.isArray(ids) || !ids.length) return;
+		const missing = new SvelteSet(ids);
+		const restored: Record<string, Take> = {};
+		const collect = (items: Take[]) => {
+			for (const take of items) {
+				if (missing.delete(take.id)) restored[take.fragmentId] = take;
+			}
+		};
+		collect(this.takes);
+		this.restoring = true;
+		try {
+			for (
+				let offset = this.takes.length;
+				missing.size && offset < this.total;
+				offset += 100
+			) {
+				const result = await apiRequest<Page<Take>>(
+					fetch,
+					'/api/v1/roles/' + this.roleId + '/takes?limit=100&offset=' + offset,
+					{ signal: this.request.signal }
+				);
+				if (this.request.signal.aborted) return;
+				if (!result.isSuccess) {
+					this.listErrors = result.errs;
+					return;
+				}
+				collect(result.data.items);
+			}
+			this.picked = restored;
+			const next = this.lines.find((line) => !restored[line.id]);
+			if (next) this.fragmentId = next.id;
+		} finally {
+			this.restoring = false;
+		}
+	}
+
 	selectTake(take: Take) {
 		this.picked[take.fragmentId] = take;
+		this.saveSelection();
 		if (!this.isPublishing) this.operationErrors = [];
 	}
 
 	deselectTake(fragmentId: string) {
 		delete this.picked[fragmentId];
+		this.saveSelection();
 	}
 
 	async renameTake(take: Take, rawName: string): Promise<Err[]> {
@@ -371,6 +449,7 @@ export class StudioPageState {
 	}
 
 	restorePublication() {
+		if (this.request.signal.aborted) return;
 		try {
 			const id = sessionStorage.getItem(this.storageKey);
 			if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
@@ -405,6 +484,7 @@ export class StudioPageState {
 				if (result.data.status === 'Pending') return;
 				if (result.data.status === 'Succeeded') {
 					this.picked = {};
+					this.saveSelection();
 					this.deleteSelected = false;
 					await this.loadTakes();
 				} else

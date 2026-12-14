@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { useInterval } from 'runed';
 	import { toast } from 'svelte-sonner';
 	import {
@@ -14,6 +14,7 @@
 	} from '@hugeicons/core-free-icons';
 	import Icon from '#lib/components/layout/Icon.svelte';
 	import Feedback from '#lib/components/_c_shared/Feedback.svelte';
+	import ScriptLine from '#lib/components/_c_shared/ScriptLine.svelte';
 	import AudioFormatSelect from '#lib/components/_c_shared/AudioFormatSelect.svelte';
 	import StatusBadge from '#lib/components/_c_shared/StatusBadge.svelte';
 	import type { ApiResult } from '#lib/ts/errors/err.ts';
@@ -39,8 +40,13 @@
 	const interval = useInterval(2500, { immediate: false, callback: () => void state.poll() });
 
 	onMount(() => {
-		state.restorePublication();
+		void state.restoreSelection().then(() => state.restorePublication());
 		return () => state.destroy();
+	});
+	beforeNavigate(({ cancel, willUnload }) => {
+		if (!state.previewUrl && state.mode === 'idle') return;
+		if (willUnload || !window.confirm('Покинуть студию? Несохранённая запись будет потеряна.'))
+			cancel();
 	});
 	$effect(() => {
 		if (state.operationStatus === 'Pending') interval.resume();
@@ -53,7 +59,8 @@
 	}
 </script>
 
-<div class="stack">
+{#if state.restoring}<p role="status">Восстанавливаем выбранные дубли…</p>{/if}
+<div class="stack" inert={state.restoring}>
 	<a class="back" href={resolve('/(public)/works/[workId]', { workId: content.workId })}>
 		<Icon icon={ArrowLeft01Icon} size={17} /> К произведению
 	</a>
@@ -76,13 +83,16 @@
 				id="studio-role"
 				value={roleId}
 				disabled={state.mode !== 'idle' || publicationBusy}
-				onchange={(event) =>
-					goto(
+				onchange={(event) => {
+					const selected = event.currentTarget.value;
+					event.currentTarget.value = roleId;
+					void goto(
 						resolve('/(app)/studio/[workId]/[roleId]', {
 							workId: content.workId,
-							roleId: event.currentTarget.value
+							roleId: selected
 						})
-					)}
+					);
+				}}
 			>
 				{#each content.roles as role (role.id)}<option value={role.id}>
 						{role.name}
@@ -114,12 +124,38 @@
 		<StudioFragments {state} />
 		<div class="stack recording-main">
 			<section class="panel stack" aria-labelledby="record-heading">
-				<h2 id="record-heading">Новый дубль</h2>
+				<div class="row take-toolbar">
+					<h2 id="record-heading">
+						Реплика {state.lineIndex + 1} из {state.lines.length}
+					</h2>
+					{#if state.nextMissing && state.nextMissing.id !== state.fragmentId}
+						<button
+							type="button"
+							class="link"
+							disabled={state.mode !== 'idle'}
+							onclick={() => state.selectFragment(state.nextMissing!.id)}
+						>
+							Без дубля · к реплике №{state.nextMissing.index + 1}
+						</button>
+					{/if}
+				</div>
 				{#if !state.lines.length}
 					<p class="muted">У этой роли нет реплик.</p>
 				{:else}
 					{#if state.active}
-						<blockquote class="quote">{state.active.text}</blockquote>
+						<p class="muted">{state.active.segment} · {state.roleName}</p>
+						{#if state.active.cue}
+							<details>
+								<summary>Предыдущая реплика · {state.active.cue.name}</summary>
+								<p class="muted"><ScriptLine text={state.active.cue.text} /></p>
+							</details>
+						{/if}
+						<blockquote class="quote">
+							<ScriptLine text={state.active.text} />
+						</blockquote>
+						{#if state.active.text.includes('[')}
+							<p class="muted">Ремарки в скобках читать не нужно.</p>
+						{/if}
 						<p class="muted">
 							Допустимая длительность · {formatNumber.format(
 								state.range.minSeconds
@@ -181,7 +217,8 @@
 								{/if}
 							</div>
 							<p class="muted">
-								Запись остановится автоматически при достижении верхней границы.
+								Через {formatNumber.format(state.range.maxSeconds)} сек. запись остановится
+								сама.
 							</p>
 						{:else}
 							<div class="field">

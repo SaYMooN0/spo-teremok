@@ -1,53 +1,71 @@
 <script lang="ts">
 	import { Tick02Icon } from '@hugeicons/core-free-icons';
 	import Icon from '#lib/components/layout/Icon.svelte';
+	import { stageDirection } from '#lib/components/_c_shared/ScriptLine.svelte';
 	import type { StudioPageState } from '../studio-page-state.svelte';
 
 	interface Props {
 		state: StudioPageState;
 	}
 
-	let { state }: Props = $props();
+	let { state: studio }: Props = $props();
+	const previews = $derived(
+		studio.lines.map((line) =>
+			line.text.replace(stageDirection, ' ').replace(/\s+/g, ' ').trim()
+		)
+	);
+	let list = $state<HTMLOListElement>();
+
+	$effect(() => {
+		const item = list?.children[studio.lineIndex];
+		if (!item || !list?.clientHeight) return;
+		const top = item.getBoundingClientRect().top - list.getBoundingClientRect().top;
+		if (top < 0 || top + item.clientHeight > list.clientHeight)
+			list.scrollTop += top - (list.clientHeight - item.clientHeight) / 2;
+	});
 </script>
 
 <section class="panel fragments" aria-labelledby="fragments-heading">
 	<div class="fragment-heading">
 		<h2 id="fragments-heading">Реплики</h2>
-		<span class="muted">{state.lines.length}</span>
+		<span class="muted">{studio.lines.length}</span>
 	</div>
-	{#if state.lines.length}
+	{#if studio.lines.length}
 		<div class="field fragment-select">
 			<label for="studio-fragment">Реплика</label>
 			<select
 				id="studio-fragment"
-				value={state.fragmentId}
-				disabled={state.mode !== 'idle'}
-				onchange={(event) => state.selectFragment(event.currentTarget.value)}
+				value={studio.fragmentId}
+				disabled={studio.mode !== 'idle'}
+				onchange={(event) => {
+					studio.selectFragment(event.currentTarget.value);
+					event.currentTarget.value = studio.fragmentId;
+				}}
 			>
-				{#each state.lines as line, index (line.id)}
+				{#each studio.lines as line, index (line.id)}
 					<option value={line.id}>
-						{index + 1}. {line.segment} · {line.text.slice(0, 66)}{line.text.length > 66
-							? '…'
-							: ''}
+						{studio.picked[line.id] ? '✓ ' : ''}{index + 1}. {line.segment} · {previews[
+							index
+						].slice(0, 66)}{previews[index].length > 66 ? '…' : ''}
 					</option>
 				{/each}
 			</select>
 		</div>
-		<ol class="fragment-list">
-			{#each state.lines as line, index (line.id)}
+		<ol class="fragment-list" bind:this={list}>
+			{#each studio.lines as line, index (line.id)}
 				<li>
 					<button
 						type="button"
-						aria-pressed={line.id === state.fragmentId}
-						disabled={state.mode !== 'idle'}
-						onclick={() => state.selectFragment(line.id)}
+						aria-pressed={line.id === studio.fragmentId}
+						disabled={studio.mode !== 'idle'}
+						onclick={() => studio.selectFragment(line.id)}
 					>
 						<span class="fragment-number">{index + 1}</span>
 						<span class="fragment-description">
-							<span class="fragment-text">{line.text}</span>
+							<span class="fragment-text">{previews[index]}</span>
 							<span class="fragment-segment">{line.segment}</span>
 						</span>
-						{#if state.picked[line.id]}
+						{#if studio.picked[line.id]}
 							<span class="selected">
 								<Icon icon={Tick02Icon} size={16} /><span class="sr-only">
 									Дубль выбран

@@ -1,11 +1,17 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Teremok.SharedCore.work;
 
-public static class WorkWords
+public static partial class WorkWords
 {
+    // Stage directions are visible to the reader but are not spoken.
+    [GeneratedRegex(@"\[[^\[\]]*\]")]
+    private static partial Regex StageDirections();
+
     public static int Count(string text) {
+        if (text.Contains('[')) { text = StageDirections().Replace(text, " "); }
         var count = 0;
         var inWord = false;
         var afterJoiner = false;

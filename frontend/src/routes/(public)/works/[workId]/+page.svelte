@@ -10,6 +10,7 @@
 	import Icon from '#lib/components/layout/Icon.svelte';
 	import DateLabel from '#lib/components/_c_shared/DateLabel.svelte';
 	import Feedback from '#lib/components/_c_shared/Feedback.svelte';
+	import ScriptLine from '#lib/components/_c_shared/ScriptLine.svelte';
 	import Pagination from '#lib/components/_c_shared/Pagination.svelte';
 	import BookCover from '#lib/components/_c_pages_shared/BookCover.svelte';
 	import RenderCard from '#lib/components/_c_pages_shared/RenderCard.svelte';
@@ -107,14 +108,14 @@
 
 		<div class="work-main">
 			<section class="panel stack" id="renders" aria-labelledby="renders-heading">
-				<h2 id="renders-heading">Готовые сборки</h2>
+				<h2 id="renders-heading">Озвучки</h2>
 				{#if !data.renders.isSuccess}
 					<Feedback errs={data.renders.errs} />
 				{:else}
 					{#each data.renders.data.items as render (render.id)}
 						<RenderCard {render} {segmentTitles} showStatus={false} />
 					{:else}
-						<p class="muted">Сборок пока нет.</p>
+						<p class="muted">Это произведение ещё не озвучили.</p>
 					{/each}
 					<Pagination
 						total={data.renders.data.total}
@@ -167,7 +168,9 @@
 								{#each segment.fragments as fragment (fragment.id)}
 									<li>
 										<strong>{roleNames[fragment.roleId]}</strong>
-										<p class="script-text">{fragment.text}</p>
+										<p class="script-text">
+											<ScriptLine text={fragment.text} />
+										</p>
 									</li>
 								{/each}
 							</ol>

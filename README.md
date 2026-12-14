@@ -37,6 +37,8 @@ docker compose -f compose.yaml -f compose.observability.yaml run --rm --no-deps 
 
 ## Импорт произведений
 
+В тексте реплики можно выделить ремарки квадратными скобками, например `[Стучит в дверь.] Откройте!`. В библиотеке и студии они отображаются курсивом. Длительность записи рассчитывается по произносимым словам. В каждой реплике должно быть хотя бы одно слово вне скобок.
+
 ```sh
 docker compose run --rm --no-deps importer --file /data/work.json --validate-only
 docker compose run --rm --no-deps importer --file /data/work.json --email admin@example.test

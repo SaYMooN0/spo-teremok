@@ -237,6 +237,12 @@
 	</section>
 	<section class="panel stack">
 		<h2>Сегменты и реплики</h2>
+		{#if !readonly}
+			<p class="muted">
+				Ремарки пишите в квадратных скобках, например «[тихо] Кто здесь?». При расчёте
+				длительности записи они не учитываются.
+			</p>
+		{/if}
 		{#if model.segments.length === 0}<p class="muted">Сегментов пока нет.</p>{/if}
 		{#each model.segments as segment, i (segment.key)}
 			<fieldset class="stack segment">
